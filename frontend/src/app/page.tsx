@@ -25,13 +25,61 @@ export default function Home() {
   const [notice, setNotice] = useState('');
   const [experiments, setExperiments] = useState<Array<{id:string;name:string;status:string;created_at:string}>>([]);
   const [apiOnline, setApiOnline] = useState(false);
+  const [providerConfigured, setProviderConfigured] = useState(false);
+  const [createdExperimentId, setCreatedExperimentId] = useState('');
+  const [questions, setQuestions] = useState<Array<{id:string;question_text:string;challenge_type:string;difficulty:string;status:string}>>([]);
+  const [busy, setBusy] = useState(false);
+  const [runSummary, setRunSummary] = useState('');
 
   useEffect(() => {
     fetch('http://localhost:8000/api/v1/experiments')
       .then(response => { if (!response.ok) throw new Error('API unavailable'); return response.json(); })
       .then(data => { setExperiments(data.items ?? []); setApiOnline(true); })
       .catch(() => setApiOnline(false));
+    fetch('http://localhost:8000/api/v1/providers/status')
+      .then(response => response.json())
+      .then(data => setProviderConfigured(Boolean(data.configured)))
+      .catch(() => setProviderConfigured(false));
   }, []);
+
+  async function generateQuestions() {
+    if (!createdExperimentId) return;
+    setBusy(true); setNotice('Generating questions with the configured provider…');
+    try {
+      const response = await fetch(`http://localhost:8000/api/v1/experiments/${createdExperimentId}/questions/generate`, { method: 'POST' });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'Question generation failed');
+      setQuestions(data.items ?? []);
+      setNotice(`Generated ${data.count} questions using ${data.model}. Review each question before approving it.`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Question generation failed.');
+    } finally { setBusy(false); }
+  }
+
+  async function approveQuestion(question: typeof questions[number]) {
+    try {
+      const response = await fetch(`http://localhost:8000/api/v1/experiments/${createdExperimentId}/questions/${question.id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question_text: question.question_text, approved: question.status !== 'APPROVED' }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'Could not update question');
+      setQuestions(current => current.map(item => item.id === question.id ? { ...item, status: data.status } : item));
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Could not update question.'); }
+  }
+
+  async function runApprovedQuestions() {
+    if (!createdExperimentId) return;
+    setBusy(true); setNotice('Running approved questions against the target model…');
+    try {
+      const response = await fetch(`http://localhost:8000/api/v1/experiments/${createdExperimentId}/run`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'Model run failed');
+      setRunSummary(`${data.succeeded} successful · ${data.failed} failed · ${data.count} total runs`);
+      setNotice('Model run records saved. Claim extraction and evidence verification are not yet part of this milestone.');
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Model run failed.'); }
+    finally { setBusy(false); }
+  }
 
   const metrics = [
     { label: 'Experiments', value: String(experiments.length), note: 'Persisted configurations', icon: FlaskConical },
@@ -51,7 +99,9 @@ export default function Home() {
       });
       if (!response.ok) throw new Error(await response.text() || 'API request failed');
       const record = await response.json();
-      setNotice(`Saved ${record.id}. Question generation and model execution are the next workflow stages.`);
+      setExperiments(current => [record, ...current]);
+      setCreatedExperimentId(record.id);
+      setNotice(`Saved ${record.id}. Generate questions for review below.`);
     } catch (error) {
       setNotice(error instanceof Error ? `Could not save: ${error.message}. Start the backend at localhost:8000.` : 'Could not save experiment.');
     }
@@ -93,6 +143,6 @@ export default function Home() {
       </div>
     </section>
 
-    {showCreate && <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/70 p-4"><div className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#101e30] p-6 shadow-2xl"><div className="flex items-start justify-between"><div><h3 className="text-lg font-semibold">Configure an experiment</h3><p className="mt-1 text-xs text-slate-400">The first milestone begins with five reviewable questions.</p></div><button onClick={() => setShowCreate(false)} className="text-slate-400 hover:text-white">✕</button></div><label className="mt-6 block text-xs font-medium text-slate-300">Experiment name<input value={experimentName} onChange={e=>setExperimentName(e.target.value)} placeholder="e.g. Indic code-mix factuality pilot" className="mt-2 w-full rounded-xl border border-white/10 bg-[#0b1828] px-3 py-3 text-sm outline-none focus:border-teal-400"/></label><label className="mt-4 block text-xs font-medium text-slate-300">Input language profile<select value={language} onChange={e=>setLanguage(e.target.value)} className="mt-2 w-full rounded-xl border border-white/10 bg-[#0b1828] px-3 py-3 text-sm outline-none focus:border-teal-400"><option>English</option><option>Hindi-English code-mixed</option><option>Kannada-English code-mixed</option><option>Telugu-English code-mixed</option><option>Custom / detect automatically</option></select></label><div className="mt-4 rounded-xl border border-amber-400/15 bg-amber-400/[.05] p-3 text-xs leading-5 text-amber-200">Provider execution is not connected yet. This form currently captures configuration only; it does not claim to have created or run a persisted experiment.</div>{notice&&<p className="mt-3 text-xs text-slate-300">{notice}</p>}<div className="mt-6 flex justify-end gap-2"><button onClick={()=>setShowCreate(false)} className="rounded-xl border border-white/10 px-4 py-2.5 text-xs text-slate-300">Cancel</button><button onClick={startExperiment} className="rounded-xl bg-teal-400 px-4 py-2.5 text-xs font-bold text-[#05201f]">Save configuration</button></div></div></div>}
+    {showCreate && <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/70 p-4"><div className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#101e30] p-6 shadow-2xl"><div className="flex items-start justify-between"><div><h3 className="text-lg font-semibold">Configure an experiment</h3><p className="mt-1 text-xs text-slate-400">The first milestone begins with five reviewable questions.</p></div><button onClick={() => setShowCreate(false)} className="text-slate-400 hover:text-white">✕</button></div><label className="mt-6 block text-xs font-medium text-slate-300">Experiment name<input value={experimentName} onChange={e=>setExperimentName(e.target.value)} placeholder="e.g. Indic code-mix factuality pilot" className="mt-2 w-full rounded-xl border border-white/10 bg-[#0b1828] px-3 py-3 text-sm outline-none focus:border-teal-400"/></label><label className="mt-4 block text-xs font-medium text-slate-300">Input language profile<select value={language} onChange={e=>setLanguage(e.target.value)} className="mt-2 w-full rounded-xl border border-white/10 bg-[#0b1828] px-3 py-3 text-sm outline-none focus:border-teal-400"><option>English</option><option>Hindi-English code-mixed</option><option>Kannada-English code-mixed</option><option>Telugu-English code-mixed</option><option>Custom / detect automatically</option></select></label><div className="mt-4 rounded-xl border border-white/10 bg-[#0b1828] p-3 text-xs leading-5 text-slate-300">Provider status: <b className={providerConfigured ? 'text-teal-300' : 'text-amber-300'}>{providerConfigured ? 'Configured' : 'Not configured'}</b>. Set OPENAI_API_KEY and OPENAI_MODEL in backend/.env. Secrets stay on the server.</div>{notice&&<p className="mt-3 text-xs text-slate-300">{notice}</p>}{createdExperimentId && <div className="mt-4 rounded-xl border border-teal-400/15 p-3"><div className="text-xs font-semibold text-teal-200">Experiment {createdExperimentId}</div><button disabled={busy || !providerConfigured} onClick={generateQuestions} className="mt-3 rounded-lg bg-teal-400 px-3 py-2 text-xs font-bold text-[#05201f] disabled:opacity-40">{busy ? 'Working…' : 'Generate five questions'}</button>{questions.map(question=><div key={question.id} className="mt-3 rounded-lg border border-white/10 bg-[#0b1828] p-3"><div className="text-xs leading-5">{question.question_text}</div><div className="mt-2 flex items-center justify-between"><span className="text-[10px] text-slate-500">{question.challenge_type} · {question.difficulty}</span><button onClick={()=>approveQuestion(question)} className="rounded-md border border-teal-400/20 px-2 py-1 text-[10px] text-teal-300">{question.status === 'APPROVED' ? 'Approved ✓' : 'Approve question'}</button></div></div>)}{questions.length>0 && <button disabled={busy || !questions.some(q=>q.status==='APPROVED')} onClick={runApprovedQuestions} className="mt-3 w-full rounded-lg bg-blue-500 px-3 py-2.5 text-xs font-bold text-white disabled:opacity-40">Run approved questions × 3</button>}{runSummary&&<p className="mt-2 text-xs text-teal-300">{runSummary}</p>}</div>}<div className="mt-6 flex justify-end gap-2"><button onClick={()=>setShowCreate(false)} className="rounded-xl border border-white/10 px-4 py-2.5 text-xs text-slate-300">Close</button><button onClick={startExperiment} className="rounded-xl bg-teal-400 px-4 py-2.5 text-xs font-bold text-[#05201f]">Save configuration</button></div></div></div>}
   </main>;
 }
