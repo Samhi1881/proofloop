@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Activity, ArrowUpRight, BadgeCheck, BookOpenCheck, ChevronDown, CircleHelp, FlaskConical, Gauge, Globe2, LayoutDashboard, ListChecks, Plus, Search, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Workflow } from 'lucide-react';
 
 const navigation = [
@@ -16,10 +16,10 @@ const navigation = [
 ];
 
 const metrics = [
-  { label: 'Experiments', value: '—', note: 'No runs recorded yet', icon: FlaskConical },
-  { label: 'Responses tested', value: '—', note: 'Awaiting first experiment', icon: Activity },
-  { label: 'Claims verified', value: '—', note: 'No claim records yet', icon: BadgeCheck },
-  { label: 'Confirmed failures', value: '—', note: 'Human-confirmed only', icon: ShieldAlert },
+  { label: 'Experiments', value: String(experiments.length), note: 'Persisted configurations', icon: FlaskConical },
+  { label: 'Responses tested', value: '0', note: 'No model runs recorded', icon: Activity },
+  { label: 'Claims verified', value: '0', note: 'No verification records yet', icon: BadgeCheck },
+  { label: 'Confirmed failures', value: '0', note: 'Human-confirmed only', icon: ShieldAlert },
 ];
 
 export default function Home() {
@@ -28,6 +28,15 @@ export default function Home() {
   const [experimentName, setExperimentName] = useState('');
   const [language, setLanguage] = useState('English');
   const [notice, setNotice] = useState('');
+  const [experiments, setExperiments] = useState<Array<{id:string;name:string;status:string;created_at:string}>>([]);
+  const [apiOnline, setApiOnline] = useState(false);
+
+  useEffect(() => {
+    fetch('http://localhost:8000/api/v1/experiments')
+      .then(response => { if (!response.ok) throw new Error('API unavailable'); return response.json(); })
+      .then(data => { setExperiments(data.items ?? []); setApiOnline(true); })
+      .catch(() => setApiOnline(false));
+  }, []);
 
   async function startExperiment() {
     if (!experimentName.trim()) { setNotice('Enter an experiment name to continue.'); return; }
@@ -55,7 +64,7 @@ export default function Home() {
       <div className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[.2em] text-slate-500">Workspace</div>
       <nav className="space-y-1">{navigation.map(({label, icon: Icon}) => <button key={label} onClick={() => { setActive(label); setShowCreate(label === 'New experiment'); }} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] transition ${active === label ? 'bg-teal-400/10 text-teal-300 ring-1 ring-teal-400/20' : 'text-slate-400 hover:bg-white/[.04] hover:text-slate-100'}`}><Icon size={17}/>{label}</button>)}</nav>
       <div className="mt-auto rounded-2xl border border-teal-400/15 bg-teal-400/[.06] p-4"><div className="mb-2 flex items-center gap-2 text-sm font-semibold text-teal-200"><Sparkles size={15}/> Research mode</div><p className="text-xs leading-5 text-slate-400">Metrics remain blank until real experiment records exist. Demo data will never be mixed with measured results.</p></div>
-      <div className="mt-5 flex items-center gap-2 border-t border-white/[.07] pt-4 text-xs text-slate-500"><div className="h-2 w-2 rounded-full bg-amber-400"/> Local workspace · API not connected</div>
+      <div className="mt-5 flex items-center gap-2 border-t border-white/[.07] pt-4 text-xs text-slate-500"><div className="h-2 w-2 rounded-full bg-amber-400"/> {apiOnline ? 'API connected · SQLite registry' : 'API offline · start backend'}</div>
     </aside>
 
     <section className="lg:pl-[250px]">
@@ -77,7 +86,7 @@ export default function Home() {
           <div className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6"><div className="flex items-center justify-between"><h3 className="font-semibold">Language support registry</h3><Globe2 size={18} className="text-teal-300"/></div><p className="mt-2 text-xs leading-5 text-slate-400">Language combinations are tracked by capability and evaluation status — not broad unsupported claims.</p><div className="mt-5 space-y-3">{[{name:'English',status:'Experimental setup'},{name:'Indian code-mixed inputs',status:'Profile architecture planned'},{name:'Romanized regional text',status:'Requires evaluation'}].map(x=><div key={x.name} className="flex items-center justify-between border-b border-white/[.06] pb-3"><span className="text-xs text-slate-200">{x.name}</span><span className="text-[10px] text-amber-300">{x.status}</span></div>)}</div><button onClick={() => setActive('Language coverage')} className="mt-4 flex items-center gap-1 text-xs text-teal-300 hover:text-teal-200">View registry <ArrowUpRight size={13}/></button></div>
         </div>
 
-        <div className="mt-5 grid gap-5 xl:grid-cols-2"><div className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6"><div className="flex items-center justify-between"><h3 className="font-semibold">Recent experiments</h3><span className="text-[10px] text-slate-500">LIVE RECORDS</span></div><div className="mt-8 flex flex-col items-center py-5 text-center"><div className="rounded-2xl border border-white/10 bg-[#0b1828] p-4 text-slate-500"><FlaskConical size={23}/></div><p className="mt-4 text-sm font-medium">No experiments recorded</p><p className="mt-1 max-w-xs text-xs leading-5 text-slate-500">When you run an experiment, its model, language, sample size and status will appear here.</p></div></div><div className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6"><div className="flex items-center justify-between"><h3 className="font-semibold">Failure cards</h3><ShieldAlert size={17} className="text-slate-500"/></div><div className="mt-8 flex flex-col items-center py-5 text-center"><div className="rounded-2xl border border-white/10 bg-[#0b1828] p-4 text-slate-500"><ShieldCheck size={23}/></div><p className="mt-4 text-sm font-medium">No confirmed failures yet</p><p className="mt-1 max-w-xs text-xs leading-5 text-slate-500">Only human-confirmed failures become confirmed Failure Cards. Machine flags remain provisional.</p></div></div></div>
+        <div className="mt-5 grid gap-5 xl:grid-cols-2"><div className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6"><div className="flex items-center justify-between"><h3 className="font-semibold">Recent experiments</h3><span className="text-[10px] text-slate-500">LIVE RECORDS</span></div>{experiments.length === 0 ? <div className="mt-8 flex flex-col items-center py-5 text-center"><div className="rounded-2xl border border-white/10 bg-[#0b1828] p-4 text-slate-500"><FlaskConical size={23}/></div><p className="mt-4 text-sm font-medium">No experiments recorded</p><p className="mt-1 max-w-xs text-xs leading-5 text-slate-500">Saved experiment configurations will appear here. Model runs are a separate stage.</p></div> : <div className="mt-5 space-y-3">{experiments.slice(0,5).map(item=><div key={item.id} className="flex items-center justify-between rounded-xl border border-white/[.06] bg-[#0b1828] p-3"><div><p className="text-xs font-medium">{item.name}</p><p className="mt-1 text-[10px] text-slate-500">{item.id} · {new Date(item.created_at).toLocaleString()}</p></div><span className="rounded-md bg-amber-400/10 px-2 py-1 text-[10px] text-amber-300">{item.status}</span></div>)}</div>}</div><div className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6"><div className="flex items-center justify-between"><h3 className="font-semibold">Failure cards</h3><ShieldAlert size={17} className="text-slate-500"/></div><div className="mt-8 flex flex-col items-center py-5 text-center"><div className="rounded-2xl border border-white/10 bg-[#0b1828] p-4 text-slate-500"><ShieldCheck size={23}/></div><p className="mt-4 text-sm font-medium">No confirmed failures yet</p><p className="mt-1 max-w-xs text-xs leading-5 text-slate-500">Only human-confirmed failures become confirmed Failure Cards. Machine flags remain provisional.</p></div></div></div>
         <footer className="mt-8 flex flex-col justify-between gap-2 border-t border-white/[.07] pt-5 text-[11px] text-slate-600 sm:flex-row"><span>ProofLoop · Research build · 0.1.0</span><span>Scientific integrity over impressive-looking numbers.</span></footer>
       </div>
     </section>
