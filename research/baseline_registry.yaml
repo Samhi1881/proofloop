@@ -1,0 +1,57 @@
+schema_version: 1
+updated_at: "2026-12-27"
+status_note: >
+  Registry is a planning and implementation tracker, not evidence that a baseline
+  has been run. Mark an item reproduced only after code, dataset, configuration,
+  and output artifacts are recorded.
+baselines:
+  - id: bm25_claim_match
+    family: retrieval
+    method: BM25 lexical retrieval followed by explicit claim-evidence matching
+    status: planned
+    reproduction_claim: false
+  - id: multilingual_dense
+    family: retrieval
+    candidates: [BGE-M3, multilingual-e5]
+    status: planned
+    reproduction_claim: false
+  - id: hybrid_rrf
+    family: retrieval
+    method: BM25 plus dense retrieval with reciprocal-rank fusion
+    status: planned
+    reproduction_claim: false
+  - id: hybrid_rerank
+    family: retrieval
+    method: hybrid retrieval followed by a multilingual cross-encoder reranker
+    status: planned
+    reproduction_claim: false
+  - id: direct_llm_judge
+    family: verification
+    method: model-only claim judgement without independent evidence
+    status: planned
+    reproduction_claim: false
+  - id: evidence_llm_judge
+    family: verification
+    method: claim judgement conditioned on retrieved evidence
+    status: planned
+    reproduction_claim: false
+  - id: proofloop_adaptive
+    family: proposed
+    method: uncertainty-guided retrieval and evidence aggregation
+    status: not_implemented
+    reproduction_claim: false
+datasets_to_assess:
+  - FEVER
+  - TruthfulQA
+  - HaluEval
+  - MIRACL
+  - Mr. TyDi
+  - LinCE
+  - GLUECoS
+  - CodeMixBench
+  - IndicKLAR
+  - COMI-LINGUA
+dataset_policy:
+  - Verify official source, licence, access terms, language coverage, and annotation protocol before use.
+  - Keep question-family or source-level splits to reduce leakage where possible.
+  - Never merge incompatible task metrics into a single score.
