@@ -30,4 +30,4 @@ API docs: http://localhost:8000/docs
 
 ## Provider credentials
 
-Copy `backend/.env.example` to `backend/.env` and configure a provider key locally. Keep secrets on the backend and never commit `.env` files. The current UI does not yet execute provider calls; that integration is a subsequent implementation milestone.
+Copy `backend/.env.example` to `backend/.env` and configure `OPENAI_API_KEY`, `OPENAI_MODEL`, and optionally `OPENAI_BASE_URL`. The backend exposes an OpenAI-compatible chat-completions adapter. Keep secrets on the backend and never commit `.env` files. The UI can generate five adversarial questions, approve/reject them, and run approved questions against the configured target model. Provider calls require a valid key and model identifier; missing configuration is reported rather than simulated.
