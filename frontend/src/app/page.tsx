@@ -23,7 +23,7 @@ export default function Home() {
   const [experimentName, setExperimentName] = useState('');
   const [language, setLanguage] = useState('English');
   const [notice, setNotice] = useState('');
-  const [experiments, setExperiments] = useState<Array<{id:string;name:string;status:string;created_at:string}>>([]);
+  const [experiments, setExperiments] = useState<Array<{id:string;name:string;status:string;created_at:string;run_count?:number}>>([]);
   const [apiOnline, setApiOnline] = useState(false);
   const [providerConfigured, setProviderConfigured] = useState(false);
   const [createdExperimentId, setCreatedExperimentId] = useState('');
@@ -83,7 +83,7 @@ export default function Home() {
 
   const metrics = [
     { label: 'Experiments', value: String(experiments.length), note: 'Persisted configurations', icon: FlaskConical },
-    { label: 'Responses tested', value: '0', note: 'No model runs recorded', icon: Activity },
+    { label: 'Responses tested', value: String(experiments.reduce((total, item) => total + (item.run_count ?? 0), 0)), note: 'Persisted model runs', icon: Activity },
     { label: 'Claims verified', value: '0', note: 'No verification records yet', icon: BadgeCheck },
     { label: 'Confirmed failures', value: '0', note: 'Human-confirmed only', icon: ShieldAlert },
   ];
