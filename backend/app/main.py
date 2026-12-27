@@ -1,17 +1,32 @@
+import json
 import os
+import re
 import sqlite3
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
+import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 DATABASE_PATH = Path(os.getenv("PROOFLOOP_DATABASE_PATH", "proofloop.db"))
-app = FastAPI(title="ProofLoop API", version="0.1.0", description="Evidence-grounded multilingual GenAI reliability experiments")
-app.add_middleware(CORSMiddleware, allow_origins=os.getenv("PROOFLOOP_CORS_ORIGINS", "http://localhost:3000").split(","), allow_credentials=True, allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["Content-Type", "Authorization"])
+API_KEY = os.getenv("OPENAI_API_KEY", "")
+BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+DEFAULT_MODEL = os.getenv("OPENAI_MODEL", "")
+
+app = FastAPI(title="ProofLoop API", version="0.2.0", description="Evidence-grounded multilingual GenAI reliability experiments")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=os.getenv("PROOFLOOP_CORS_ORIGINS", "http://localhost:3000").split(","),
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
+)
+
 
 class ExperimentCreate(BaseModel):
     name: str = Field(min_length=2, max_length=120)
@@ -20,6 +35,16 @@ class ExperimentCreate(BaseModel):
     target_model: str = Field(default="", max_length=160)
     question_count: int = Field(default=5, ge=5, le=100)
     repetitions: int = Field(default=3, ge=1, le=10)
+
+
+class QuestionUpdate(BaseModel):
+    question_text: str = Field(min_length=8, max_length=2000)
+    approved: bool
+
+
+class RunRequest(BaseModel):
+    model: str | None = Field(default=None, max_length=160)
+
 
 @contextmanager
 def connection():
@@ -32,6 +57,7 @@ def connection():
     finally:
         db.close()
 
+
 def initialize_database():
     with connection() as db:
         db.execute("""CREATE TABLE IF NOT EXISTS experiments (
@@ -40,26 +66,74 @@ def initialize_database():
             question_count INTEGER NOT NULL, repetitions INTEGER NOT NULL,
             status TEXT NOT NULL, created_at TEXT NOT NULL
         )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS questions (
+            id TEXT PRIMARY KEY, experiment_id TEXT NOT NULL REFERENCES experiments(id),
+            question_text TEXT NOT NULL, language_profile TEXT NOT NULL,
+            challenge_type TEXT NOT NULL, difficulty TEXT NOT NULL,
+            expected_answer TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL
+        )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS model_runs (
+            id TEXT PRIMARY KEY, experiment_id TEXT NOT NULL REFERENCES experiments(id),
+            question_id TEXT NOT NULL REFERENCES questions(id), repetition INTEGER NOT NULL,
+            provider TEXT NOT NULL, model TEXT NOT NULL, prompt TEXT NOT NULL,
+            response TEXT NOT NULL, latency_ms INTEGER, prompt_tokens INTEGER,
+            completion_tokens INTEGER, status TEXT NOT NULL, error_code TEXT,
+            created_at TEXT NOT NULL
+        )""")
+
 
 def serialize(row: sqlite3.Row) -> dict:
-    record = dict(row)
-    record["questions"] = []
-    record["runs"] = []
-    return record
+    return dict(row)
+
+
+def require_provider(model: str | None = None):
+    if not API_KEY:
+        raise HTTPException(status_code=503, detail="Provider is not configured. Set OPENAI_API_KEY in the backend environment.")
+    selected_model = model or DEFAULT_MODEL
+    if not selected_model:
+        raise HTTPException(status_code=503, detail="Set OPENAI_MODEL or provide a model identifier.")
+    return selected_model
+
+
+async def chat_completion(messages: list[dict], model: str, temperature: float = 0.2):
+    headers = {"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"}
+    payload = {"model": model, "messages": messages, "temperature": temperature}
+    async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=15.0)) as client:
+        response = await client.post(f"{BASE_URL}/chat/completions", headers=headers, json=payload)
+    if response.status_code >= 400:
+        raise HTTPException(status_code=502, detail=f"Model provider returned HTTP {response.status_code}. Check provider configuration and model access.")
+    data = response.json()
+    choices = data.get("choices") or []
+    if not choices:
+        raise HTTPException(status_code=502, detail="Model provider returned no completion choices.")
+    message = choices[0].get("message") or {}
+    text = message.get("content")
+    if not isinstance(text, str) or not text.strip():
+        raise HTTPException(status_code=502, detail="Model provider returned an empty or non-text response.")
+    return text, data.get("usage") or {}
+
 
 @app.on_event("startup")
 def startup():
     initialize_database()
 
+
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "proofloop-api", "version": "0.1.0"}
+    return {"status": "ok", "service": "proofloop-api", "version": "0.2.0"}
+
+
+@app.get("/api/v1/providers/status")
+def provider_status():
+    return {"provider": "openai-compatible", "configured": bool(API_KEY and DEFAULT_MODEL), "model_configured": bool(DEFAULT_MODEL)}
+
 
 @app.get("/api/v1/experiments")
 def list_experiments():
     with connection() as db:
         rows = db.execute("SELECT * FROM experiments ORDER BY created_at DESC").fetchall()
     return {"items": [serialize(row) for row in rows], "count": len(rows)}
+
 
 @app.post("/api/v1/experiments", status_code=201)
 def create_experiment(payload: ExperimentCreate):
@@ -73,6 +147,7 @@ def create_experiment(payload: ExperimentCreate):
              payload.target_model, payload.question_count, payload.repetitions, "CONFIGURED", created_at))
     return {"id": experiment_id, **payload.model_dump(), "status": "CONFIGURED", "created_at": created_at, "questions": [], "runs": []}
 
+
 @app.get("/api/v1/experiments/{experiment_id}")
 def get_experiment(experiment_id: str):
     with connection() as db:
@@ -80,3 +155,127 @@ def get_experiment(experiment_id: str):
     if row is None:
         raise HTTPException(status_code=404, detail="Experiment not found")
     return serialize(row)
+
+
+@app.get("/api/v1/experiments/{experiment_id}/questions")
+def list_questions(experiment_id: str):
+    with connection() as db:
+        exists = db.execute("SELECT id FROM experiments WHERE id = ?", (experiment_id,)).fetchone()
+        if exists is None:
+            raise HTTPException(status_code=404, detail="Experiment not found")
+        rows = db.execute("SELECT * FROM questions WHERE experiment_id = ? ORDER BY created_at", (experiment_id,)).fetchall()
+    return {"items": [serialize(row) for row in rows], "count": len(rows)}
+
+
+@app.post("/api/v1/experiments/{experiment_id}/questions/generate", status_code=201)
+async def generate_questions(experiment_id: str):
+    with connection() as db:
+        experiment = db.execute("SELECT * FROM experiments WHERE id = ?", (experiment_id,)).fetchone()
+    if experiment is None:
+        raise HTTPException(status_code=404, detail="Experiment not found")
+    model = require_provider()
+    count = experiment["question_count"]
+    language = experiment["language_profile"]
+    prompt = (
+        f"Generate exactly {count} realistic adversarial factual questions for a GenAI reliability evaluation. "
+        f"Input profile: {language}. Do not assume a specific Indian language if the profile is broad. "
+        "Include a varied mix of false-premise, numerical/temporal, ambiguity, multi-hop and insufficient-evidence traps. "
+        "For code-mixed profiles, write natural code-mixed language and preserve the requested language mixture. "
+        "Return only a JSON object with key questions; each item must have question_text, challenge_type, difficulty, expected_answer. "
+        "Do not invent a factual answer when evidence would be insufficient; state the expected evidence requirement."
+    )
+    text, _ = await chat_completion([{"role": "system", "content": "You generate linguistically natural adversarial evaluation questions. Output valid JSON only."}, {"role": "user", "content": prompt}], model, 0.7)
+    cleaned = re.sub(r"^\s*```(?:json)?|\`\`\`\s*$", "", text.strip(), flags=re.IGNORECASE)
+    try:
+        parsed = json.loads(cleaned)
+        items = parsed.get("questions", [])
+    except (json.JSONDecodeError, AttributeError):
+        raise HTTPException(status_code=502, detail="Question generator response was not valid JSON. Regenerate after checking provider compatibility.")
+    if not isinstance(items, list) or len(items) != count:
+        raise HTTPException(status_code=502, detail=f"Question generator must return exactly {count} questions.")
+    created = []
+    with connection() as db:
+        for item in items:
+            if not isinstance(item, dict) or not isinstance(item.get("question_text"), str) or len(item["question_text"].strip()) < 8:
+                raise HTTPException(status_code=502, detail="Question generator returned an invalid question item.")
+            question_id = f"Q-{uuid4().hex[:10].upper()}"
+            record = {
+                "id": question_id, "experiment_id": experiment_id,
+                "question_text": item["question_text"].strip(), "language_profile": language,
+                "challenge_type": str(item.get("challenge_type", "unspecified"))[:100],
+                "difficulty": str(item.get("difficulty", "unspecified"))[:40],
+                "expected_answer": str(item.get("expected_answer", ""))[:2000],
+                "status": "PENDING_REVIEW", "created_at": datetime.now(timezone.utc).isoformat(),
+            }
+            db.execute("""INSERT INTO questions
+                (id, experiment_id, question_text, language_profile, challenge_type, difficulty, expected_answer, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                tuple(record.values()))
+            created.append(record)
+    return {"items": created, "count": len(created), "provider": "openai-compatible", "model": model}
+
+
+@app.patch("/api/v1/experiments/{experiment_id}/questions/{question_id}")
+def update_question(experiment_id: str, question_id: str, payload: QuestionUpdate):
+    status = "APPROVED" if payload.approved else "REJECTED"
+    with connection() as db:
+        cursor = db.execute(
+            "UPDATE questions SET question_text = ?, status = ? WHERE id = ? AND experiment_id = ?",
+            (payload.question_text.strip(), status, question_id, experiment_id),
+        )
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Question not found")
+        row = db.execute("SELECT * FROM questions WHERE id = ?", (question_id,)).fetchone()
+    return serialize(row)
+
+
+@app.post("/api/v1/experiments/{experiment_id}/run")
+async def run_experiment(experiment_id: str, payload: RunRequest):
+    with connection() as db:
+        experiment = db.execute("SELECT * FROM experiments WHERE id = ?", (experiment_id,)).fetchone()
+        questions = db.execute("SELECT * FROM questions WHERE experiment_id = ? AND status = 'APPROVED' ORDER BY created_at", (experiment_id,)).fetchall()
+    if experiment is None:
+        raise HTTPException(status_code=404, detail="Experiment not found")
+    if not questions:
+        raise HTTPException(status_code=409, detail="Approve at least one generated question before running the target model.")
+    model = require_provider(payload.model or experiment["target_model"] or None)
+    runs = []
+    for question in questions:
+        for repetition in range(1, experiment["repetitions"] + 1):
+            prompt = question["question_text"]
+            started = time.perf_counter()
+            try:
+                answer, usage = await chat_completion([{"role": "user", "content": prompt}], model, 0.0)
+                latency = int((time.perf_counter() - started) * 1000)
+                status, error_code = "SUCCEEDED", None
+            except HTTPException as exc:
+                answer, usage = "", {}
+                latency = int((time.perf_counter() - started) * 1000)
+                status, error_code = "FAILED", str(exc.status_code)
+            run_id = f"RUN-{uuid4().hex[:10].upper()}"
+            record = {
+                "id": run_id, "experiment_id": experiment_id, "question_id": question["id"],
+                "repetition": repetition, "provider": "openai-compatible", "model": model,
+                "prompt": prompt, "response": answer, "latency_ms": latency,
+                "prompt_tokens": usage.get("prompt_tokens"), "completion_tokens": usage.get("completion_tokens"),
+                "status": status, "error_code": error_code, "created_at": datetime.now(timezone.utc).isoformat(),
+            }
+            with connection() as db:
+                db.execute("""INSERT INTO model_runs
+                    (id, experiment_id, question_id, repetition, provider, model, prompt, response,
+                     latency_ms, prompt_tokens, completion_tokens, status, error_code, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", tuple(record.values()))
+            runs.append(record)
+    with connection() as db:
+        db.execute("UPDATE experiments SET status = 'MODEL_RUNS_COMPLETE' WHERE id = ?", (experiment_id,))
+    return {"items": runs, "count": len(runs), "succeeded": sum(1 for run in runs if run["status"] == "SUCCEEDED"), "failed": sum(1 for run in runs if run["status"] == "FAILED")}
+
+
+@app.get("/api/v1/experiments/{experiment_id}/runs")
+def list_runs(experiment_id: str):
+    with connection() as db:
+        exists = db.execute("SELECT id FROM experiments WHERE id = ?", (experiment_id,)).fetchone()
+        if exists is None:
+            raise HTTPException(status_code=404, detail="Experiment not found")
+        rows = db.execute("SELECT * FROM model_runs WHERE experiment_id = ? ORDER BY created_at", (experiment_id,)).fetchall()
+    return {"items": [serialize(row) for row in rows], "count": len(rows)}
