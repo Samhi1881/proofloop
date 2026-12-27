@@ -29,9 +29,21 @@ export default function Home() {
   const [language, setLanguage] = useState('English');
   const [notice, setNotice] = useState('');
 
-  function startExperiment() {
+  async function startExperiment() {
     if (!experimentName.trim()) { setNotice('Enter an experiment name to continue.'); return; }
-    setNotice('Experiment configuration captured in this UI. Connect the API to persist and execute it.');
+    setNotice('Saving experiment…');
+    try {
+      const response = await fetch('http://localhost:8000/api/v1/experiments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: experimentName.trim(), language_profile: language, question_count: 5, repetitions: 3 }),
+      });
+      if (!response.ok) throw new Error(await response.text() || 'API request failed');
+      const record = await response.json();
+      setNotice(`Saved ${record.id}. Question generation and model execution are the next workflow stages.`);
+    } catch (error) {
+      setNotice(error instanceof Error ? `Could not save: ${error.message}. Start the backend at localhost:8000.` : 'Could not save experiment.');
+    }
   }
 
   return <main className="min-h-screen bg-[#081321] text-slate-100">
