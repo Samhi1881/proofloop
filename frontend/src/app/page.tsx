@@ -76,6 +76,8 @@ export default function Home() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Model run failed');
       setRunSummary(`${data.succeeded} successful · ${data.failed} failed · ${data.count} total runs`);
+      const refreshed = await fetch('http://localhost:8000/api/v1/experiments');
+      if (refreshed.ok) { const latest = await refreshed.json(); setExperiments(latest.items ?? []); }
       setNotice('Model run records saved. Claim extraction and evidence verification are not yet part of this milestone.');
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Model run failed.'); }
     finally { setBusy(false); }
