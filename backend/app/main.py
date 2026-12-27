@@ -9,9 +9,12 @@ from pathlib import Path
 from uuid import uuid4
 
 import httpx
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 DATABASE_PATH = Path(os.getenv("PROOFLOOP_DATABASE_PATH", "proofloop.db"))
 API_KEY = os.getenv("OPENAI_API_KEY", "")
