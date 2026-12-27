@@ -101,11 +101,19 @@ def require_provider(model: str | None = None):
 async def chat_completion(messages: list[dict], model: str, temperature: float = 0.2):
     headers = {"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"}
     payload = {"model": model, "messages": messages, "temperature": temperature}
-    async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=15.0)) as client:
-        response = await client.post(f"{BASE_URL}/chat/completions", headers=headers, json=payload)
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=15.0)) as client:
+            response = await client.post(f"{BASE_URL}/chat/completions", headers=headers, json=payload)
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="Model provider timed out. No successful response was recorded.")
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="Could not reach the configured model provider.")
     if response.status_code >= 400:
         raise HTTPException(status_code=502, detail=f"Model provider returned HTTP {response.status_code}. Check provider configuration and model access.")
-    data = response.json()
+    try:
+        data = response.json()
+    except ValueError:
+        raise HTTPException(status_code=502, detail="Model provider returned a non-JSON response.")
     choices = data.get("choices") or []
     if not choices:
         raise HTTPException(status_code=502, detail="Model provider returned no completion choices.")
@@ -134,7 +142,7 @@ def provider_status():
 @app.get("/api/v1/experiments")
 def list_experiments():
     with connection() as db:
-        rows = db.execute("SELECT * FROM experiments ORDER BY created_at DESC").fetchall()
+        rows = db.execute("""SELECT e.*, (SELECT COUNT(*) FROM model_runs r WHERE r.experiment_id = e.id) AS run_count FROM experiments e ORDER BY e.created_at DESC""").fetchall()
     return {"items": [serialize(row) for row in rows], "count": len(rows)}
 
 
@@ -148,7 +156,7 @@ def create_experiment(payload: ExperimentCreate):
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (experiment_id, payload.name, payload.language_profile, payload.target_provider,
              payload.target_model, payload.question_count, payload.repetitions, "CONFIGURED", created_at))
-    return {"id": experiment_id, **payload.model_dump(), "status": "CONFIGURED", "created_at": created_at, "questions": [], "runs": []}
+    return {"id": experiment_id, **payload.model_dump(), "status": "CONFIGURED", "created_at": created_at, "run_count": 0, "questions": [], "runs": []}
 
 
 @app.get("/api/v1/experiments/{experiment_id}")
