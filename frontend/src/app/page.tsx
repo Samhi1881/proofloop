@@ -15,12 +15,7 @@ const navigation = [
   { label: 'Language coverage', icon: Globe2 },
 ];
 
-const metrics = [
-  { label: 'Experiments', value: String(experiments.length), note: 'Persisted configurations', icon: FlaskConical },
-  { label: 'Responses tested', value: '0', note: 'No model runs recorded', icon: Activity },
-  { label: 'Claims verified', value: '0', note: 'No verification records yet', icon: BadgeCheck },
-  { label: 'Confirmed failures', value: '0', note: 'Human-confirmed only', icon: ShieldAlert },
-];
+
 
 export default function Home() {
   const [active, setActive] = useState('Overview');
@@ -37,6 +32,13 @@ export default function Home() {
       .then(data => { setExperiments(data.items ?? []); setApiOnline(true); })
       .catch(() => setApiOnline(false));
   }, []);
+
+  const metrics = [
+    { label: 'Experiments', value: String(experiments.length), note: 'Persisted configurations', icon: FlaskConical },
+    { label: 'Responses tested', value: '0', note: 'No model runs recorded', icon: Activity },
+    { label: 'Claims verified', value: '0', note: 'No verification records yet', icon: BadgeCheck },
+    { label: 'Confirmed failures', value: '0', note: 'Human-confirmed only', icon: ShieldAlert },
+  ];
 
   async function startExperiment() {
     if (!experimentName.trim()) { setNotice('Enter an experiment name to continue.'); return; }
