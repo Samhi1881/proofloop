@@ -1,0 +1,75 @@
+'use client';
+
+import { useState } from 'react';
+import { Activity, ArrowUpRight, BadgeCheck, BookOpenCheck, ChevronDown, CircleHelp, FlaskConical, Gauge, Globe2, LayoutDashboard, ListChecks, Plus, Search, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Workflow } from 'lucide-react';
+
+const navigation = [
+  { label: 'Overview', icon: LayoutDashboard },
+  { label: 'New experiment', icon: Plus },
+  { label: 'Adversarial lab', icon: FlaskConical },
+  { label: 'Claim verification', icon: BadgeCheck },
+  { label: 'Evidence explorer', icon: BookOpenCheck },
+  { label: 'Human review', icon: ListChecks },
+  { label: 'Failure cards', icon: ShieldAlert },
+  { label: 'Benchmarks', icon: Gauge },
+  { label: 'Language coverage', icon: Globe2 },
+];
+
+const metrics = [
+  { label: 'Experiments', value: '—', note: 'No runs recorded yet', icon: FlaskConical },
+  { label: 'Responses tested', value: '—', note: 'Awaiting first experiment', icon: Activity },
+  { label: 'Claims verified', value: '—', note: 'No claim records yet', icon: BadgeCheck },
+  { label: 'Confirmed failures', value: '—', note: 'Human-confirmed only', icon: ShieldAlert },
+];
+
+export default function Home() {
+  const [active, setActive] = useState('Overview');
+  const [showCreate, setShowCreate] = useState(false);
+  const [experimentName, setExperimentName] = useState('');
+  const [language, setLanguage] = useState('English');
+  const [notice, setNotice] = useState('');
+
+  function startExperiment() {
+    if (!experimentName.trim()) { setNotice('Enter an experiment name to continue.'); return; }
+    setNotice('Experiment configuration captured in this UI. Connect the API to persist and execute it.');
+  }
+
+  return <main className="min-h-screen bg-[#081321] text-slate-100">
+    <aside className="fixed inset-y-0 left-0 hidden w-[250px] border-r border-white/[0.07] bg-[#0b1828] px-5 py-6 lg:flex lg:flex-col">
+      <div className="mb-10 flex items-center gap-3">
+        <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-700 to-teal-400 text-white"><ShieldCheck size={25}/></div>
+        <div><div className="text-[21px] font-bold tracking-tight">Proof<span className="text-teal-400">Loop</span></div><div className="text-[10px] tracking-[.24em] text-slate-500">CATCH. VERIFY. CORRECT.</div></div>
+      </div>
+      <div className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[.2em] text-slate-500">Workspace</div>
+      <nav className="space-y-1">{navigation.map(({label, icon: Icon}) => <button key={label} onClick={() => { setActive(label); setShowCreate(label === 'New experiment'); }} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] transition ${active === label ? 'bg-teal-400/10 text-teal-300 ring-1 ring-teal-400/20' : 'text-slate-400 hover:bg-white/[.04] hover:text-slate-100'}`}><Icon size={17}/>{label}</button>)}</nav>
+      <div className="mt-auto rounded-2xl border border-teal-400/15 bg-teal-400/[.06] p-4"><div className="mb-2 flex items-center gap-2 text-sm font-semibold text-teal-200"><Sparkles size={15}/> Research mode</div><p className="text-xs leading-5 text-slate-400">Metrics remain blank until real experiment records exist. Demo data will never be mixed with measured results.</p></div>
+      <div className="mt-5 flex items-center gap-2 border-t border-white/[.07] pt-4 text-xs text-slate-500"><div className="h-2 w-2 rounded-full bg-amber-400"/> Local workspace · API not connected</div>
+    </aside>
+
+    <section className="lg:pl-[250px]">
+      <header className="sticky top-0 z-10 flex h-[76px] items-center justify-between border-b border-white/[.07] bg-[#081321]/90 px-5 backdrop-blur-xl md:px-9">
+        <div><div className="text-xs text-slate-500">Workspace / {active}</div><h1 className="mt-1 text-lg font-semibold">{active}</h1></div>
+        <div className="flex items-center gap-3"><button className="hidden items-center gap-2 rounded-xl border border-white/10 px-3 py-2 text-xs text-slate-400 sm:flex"><Search size={14}/> Search workspace</button><button onClick={() => {setActive('New experiment');setShowCreate(true);}} className="flex items-center gap-2 rounded-xl bg-teal-400 px-4 py-2.5 text-xs font-bold text-[#05201f] hover:bg-teal-300"><Plus size={15}/> New experiment</button><button aria-label="Workspace options" className="rounded-xl border border-white/10 p-2 text-slate-400"><SlidersHorizontal size={16}/></button></div>
+      </header>
+
+      <div className="mx-auto max-w-[1440px] px-5 py-8 md:px-9">
+        <div className="mb-8 flex flex-col justify-between gap-4 xl:flex-row xl:items-end"><div><div className="mb-3 inline-flex items-center gap-2 rounded-full border border-teal-400/20 bg-teal-400/[.07] px-3 py-1.5 text-[11px] font-medium text-teal-300"><span className="h-1.5 w-1.5 rounded-full bg-teal-300"/> Reliability workspace</div><h2 className="text-3xl font-semibold tracking-tight md:text-[34px]">Make every answer <span className="text-teal-300">prove itself.</span></h2><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-400">Stress-test AI responses, inspect atomic claims, and verify them against independent evidence — across the languages people actually use.</p></div><div className="flex items-center gap-2 text-xs text-slate-500"><span className="rounded-lg border border-white/10 px-3 py-2">Data status: <b className="font-medium text-amber-300">No experiments yet</b></span><button className="rounded-lg border border-white/10 p-2"><ChevronDown size={15}/></button></div></div>
+
+        <div className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-4">{metrics.map(({label,value,note,icon:Icon}) => <div key={label} className="rounded-2xl border border-white/[.08] bg-[#101e30] p-5"><div className="flex items-center justify-between"><span className="text-xs text-slate-400">{label}</span><span className="rounded-xl bg-white/[.05] p-2 text-teal-300"><Icon size={17}/></span></div><div className="mt-5 text-3xl font-semibold tracking-tight">{value}</div><div className="mt-1 text-[11px] text-slate-500">{note}</div></div>)}</div>
+
+        <div className="mt-6 grid gap-5 xl:grid-cols-[1.55fr_1fr]">
+          <div className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6"><div className="flex items-center justify-between"><div><h3 className="font-semibold">Your first reliability experiment</h3><p className="mt-1 text-xs text-slate-400">Start with five adversarial questions and review them before execution.</p></div><span className="rounded-lg border border-white/10 p-2 text-slate-400"><Workflow size={17}/></span></div>
+            <div className="mt-7 grid gap-3 md:grid-cols-5">{['BREAK','VERIFY','CONFIRM','FIX','RE-MEASURE'].map((step,i)=><div key={step} className="relative rounded-xl border border-white/[.07] bg-[#0b1828] p-3"><div className="mb-3 text-[10px] text-slate-500">0{i+1}</div><div className="text-xs font-semibold tracking-wide text-slate-200">{step}</div>{i<4&&<div className="absolute -right-2 top-1/2 z-[1] hidden h-3 w-3 -translate-y-1/2 rotate-45 border-r border-t border-white/20 bg-[#101e30] md:block"/>}</div>)}</div>
+            <button onClick={() => {setActive('New experiment');setShowCreate(true);}} className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-teal-400 py-3 text-sm font-bold text-[#05201f] hover:bg-teal-300"><Plus size={16}/> Configure first experiment</button>
+          </div>
+          <div className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6"><div className="flex items-center justify-between"><h3 className="font-semibold">Language support registry</h3><Globe2 size={18} className="text-teal-300"/></div><p className="mt-2 text-xs leading-5 text-slate-400">Language combinations are tracked by capability and evaluation status — not broad unsupported claims.</p><div className="mt-5 space-y-3">{[{name:'English',status:'Experimental setup'},{name:'Indian code-mixed inputs',status:'Profile architecture planned'},{name:'Romanized regional text',status:'Requires evaluation'}].map(x=><div key={x.name} className="flex items-center justify-between border-b border-white/[.06] pb-3"><span className="text-xs text-slate-200">{x.name}</span><span className="text-[10px] text-amber-300">{x.status}</span></div>)}</div><button onClick={() => setActive('Language coverage')} className="mt-4 flex items-center gap-1 text-xs text-teal-300 hover:text-teal-200">View registry <ArrowUpRight size={13}/></button></div>
+        </div>
+
+        <div className="mt-5 grid gap-5 xl:grid-cols-2"><div className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6"><div className="flex items-center justify-between"><h3 className="font-semibold">Recent experiments</h3><span className="text-[10px] text-slate-500">LIVE RECORDS</span></div><div className="mt-8 flex flex-col items-center py-5 text-center"><div className="rounded-2xl border border-white/10 bg-[#0b1828] p-4 text-slate-500"><FlaskConical size={23}/></div><p className="mt-4 text-sm font-medium">No experiments recorded</p><p className="mt-1 max-w-xs text-xs leading-5 text-slate-500">When you run an experiment, its model, language, sample size and status will appear here.</p></div></div><div className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6"><div className="flex items-center justify-between"><h3 className="font-semibold">Failure cards</h3><ShieldAlert size={17} className="text-slate-500"/></div><div className="mt-8 flex flex-col items-center py-5 text-center"><div className="rounded-2xl border border-white/10 bg-[#0b1828] p-4 text-slate-500"><ShieldCheck size={23}/></div><p className="mt-4 text-sm font-medium">No confirmed failures yet</p><p className="mt-1 max-w-xs text-xs leading-5 text-slate-500">Only human-confirmed failures become confirmed Failure Cards. Machine flags remain provisional.</p></div></div></div>
+        <footer className="mt-8 flex flex-col justify-between gap-2 border-t border-white/[.07] pt-5 text-[11px] text-slate-600 sm:flex-row"><span>ProofLoop · Research build · 0.1.0</span><span>Scientific integrity over impressive-looking numbers.</span></footer>
+      </div>
+    </section>
+
+    {showCreate && <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/70 p-4"><div className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#101e30] p-6 shadow-2xl"><div className="flex items-start justify-between"><div><h3 className="text-lg font-semibold">Configure an experiment</h3><p className="mt-1 text-xs text-slate-400">The first milestone begins with five reviewable questions.</p></div><button onClick={() => setShowCreate(false)} className="text-slate-400 hover:text-white">✕</button></div><label className="mt-6 block text-xs font-medium text-slate-300">Experiment name<input value={experimentName} onChange={e=>setExperimentName(e.target.value)} placeholder="e.g. Indic code-mix factuality pilot" className="mt-2 w-full rounded-xl border border-white/10 bg-[#0b1828] px-3 py-3 text-sm outline-none focus:border-teal-400"/></label><label className="mt-4 block text-xs font-medium text-slate-300">Input language profile<select value={language} onChange={e=>setLanguage(e.target.value)} className="mt-2 w-full rounded-xl border border-white/10 bg-[#0b1828] px-3 py-3 text-sm outline-none focus:border-teal-400"><option>English</option><option>Hindi-English code-mixed</option><option>Kannada-English code-mixed</option><option>Telugu-English code-mixed</option><option>Custom / detect automatically</option></select></label><div className="mt-4 rounded-xl border border-amber-400/15 bg-amber-400/[.05] p-3 text-xs leading-5 text-amber-200">Provider execution is not connected yet. This form currently captures configuration only; it does not claim to have created or run a persisted experiment.</div>{notice&&<p className="mt-3 text-xs text-slate-300">{notice}</p>}<div className="mt-6 flex justify-end gap-2"><button onClick={()=>setShowCreate(false)} className="rounded-xl border border-white/10 px-4 py-2.5 text-xs text-slate-300">Cancel</button><button onClick={startExperiment} className="rounded-xl bg-teal-400 px-4 py-2.5 text-xs font-bold text-[#05201f]">Save configuration</button></div></div></div>}
+  </main>;
+}
