@@ -1,0 +1,21 @@
+services:
+  api:
+    build:
+      context: ./backend
+    ports:
+      - "8000:8000"
+    environment:
+      PROOFLOOP_DATABASE_PATH: /data/proofloop.db
+      PROOFLOOP_CORS_ORIGINS: http://localhost:3000
+    volumes:
+      - proofloop-data:/data
+  web:
+    build:
+      context: ./frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+
+volumes:
+  proofloop-data:
