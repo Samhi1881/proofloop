@@ -123,6 +123,14 @@ def test_wrong_translation_requires_nonblank_correction(tmp_path, monkeypatch):
         experiment_id = experiment["id"]
         with main.connection() as db:
             db.execute(
+                """INSERT INTO questions
+                (id, experiment_id, question_text, language_profile, challenge_type, difficulty,
+                 expected_answer, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                ("Q-SOURCE-1", experiment_id, "What does this sentence mean?", "English",
+                 "translation", "medium", "A faithful translation", "APPROVED", "2026-12-28T00:00:00Z"),
+            )
+            db.execute(
                 """INSERT INTO question_variants
                 (id, experiment_id, source_question_id, language_name, language_code, writing_format,
                  question_text, semantic_equivalence_status, reviewer_decision, reviewer_id,
