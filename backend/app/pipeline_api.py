@@ -208,6 +208,15 @@ def review_claim(verification_id: str,payload: ReviewCreate):
         row=db.execute("""SELECT v.*,c.id AS claim_id,c.experiment_id,c.run_id FROM verifications v
             JOIN claims c ON c.id=v.claim_id WHERE v.id=?""",(verification_id,)).fetchone()
         if row is None: raise HTTPException(status_code=404,detail="Verification not found.")
+        if row["status"] != "PENDING_HUMAN_REVIEW":
+            raise HTTPException(status_code=409,detail="This verification has already been adjudicated.")
+        if payload.decision in {"CONFIRMED","OVERTURNED"}:
+            if row["verdict"] != "CONTRADICTED":
+                raise HTTPException(status_code=409,detail="Only a contradiction verdict can be confirmed or overturned.")
+            linked = db.execute("SELECT COUNT(*) AS n FROM claim_evidence WHERE claim_id=?",(row["claim_id"],)).fetchone()["n"]
+            cited = json.loads(row["evidence_ids_json"] or "[]")
+            if not linked or not cited:
+                raise HTTPException(status_code=409,detail="A contradiction needs linked, cited evidence before adjudication.")
         review_id="REV-"+uuid4().hex[:10].upper()
         db.execute("INSERT INTO human_reviews (id,verification_id,decision,reviewer_label,notes,created_at) VALUES (?,?,?,?,?,?)",
             (review_id,verification_id,payload.decision,payload.reviewer_label,payload.notes,now()))
