@@ -21,6 +21,7 @@ The current build is a local research prototype. It is not production-hardened a
 
 ## Important gaps before production
 - No user authentication, role-based access control or tenant isolation; the non-root container setup is not an access-control substitute.
+- The migration and acceptance plan for workspace authentication, authorization, ownership, sessions, CSRF and audit logging is documented in [access-control design](access_control_design.md); it is a design, not an implemented control.
 - No identity-aware or distributed rate limiting, abuse detection or per-user quota enforcement. The body-size and per-experiment call caps are coarse safeguards, not a substitute for these controls.
 - No managed secrets vault or key rotation workflow.
 - No retention/deletion controls for user evidence and model responses.
