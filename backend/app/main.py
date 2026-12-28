@@ -65,7 +65,7 @@ def configured_cors_origins(value: str | None = None) -> list[str]:
             or parsed.fragment
             or not valid_port
         ):
-            raise RuntimeError("Each CORS origin must be an explicit HTTP or HTTPS origin without credentials, path, query or fragment.")
+            raise RuntimeError("Each CORS origin must be an explicit HTTP or HTTPS origin without a path, query, fragment or credentials.")
         normalized_origin = f"{parsed.scheme.lower()}://{parsed.netloc}".rstrip("/")
         normalized.append(normalized_origin)
     return list(dict.fromkeys(normalized))
