@@ -11,11 +11,15 @@ from .main import connection, chat_completion, require_provider
 router = APIRouter(prefix="/api/v1", tags=["reliability"])
 def now(): return datetime.now(timezone.utc).isoformat()
 def parse_json(raw):
-    try: return json.loads(raw.strip())
+    cleaned = raw.strip()
+    if cleaned.startswith(chr(96) * 3):
+        lines = cleaned.splitlines()
+        cleaned = "\n".join(lines[1:-1]) if len(lines) > 2 else cleaned
+    try: return json.loads(cleaned)
     except json.JSONDecodeError:
-        start, end = raw.find("{"), raw.rfind("}")
+        start, end = cleaned.find("{"), cleaned.rfind("}")
         if start >= 0 and end > start:
-            try: return json.loads(raw[start:end+1])
+            try: return json.loads(cleaned[start:end+1])
             except json.JSONDecodeError: pass
     raise HTTPException(status_code=502, detail="Model returned malformed JSON.")
 
@@ -123,9 +127,13 @@ def review_claim(verification_id: str,payload: ReviewCreate):
         db.execute("UPDATE verifications SET status=? WHERE id=?",(payload.decision,verification_id))
         failure_id=None
         if payload.decision=="CONFIRMED" and row["verdict"]=="CONTRADICTED":
-            failure_id="FC-"+uuid4().hex[:10].upper()
-            db.execute("INSERT INTO failure_cards (id,experiment_id,run_id,claim_id,verification_id,review_id,status,created_at) VALUES (?,?,?,?,?,?,?,?)",
-                (failure_id,row["experiment_id"],row["run_id"],row["claim_id"],verification_id,review_id,"CONFIRMED",now()))
+            existing=db.execute("SELECT id FROM failure_cards WHERE verification_id=?",(verification_id,)).fetchone()
+            if existing:
+                failure_id=existing["id"]
+            else:
+                failure_id="FC-"+uuid4().hex[:10].upper()
+                db.execute("INSERT INTO failure_cards (id,experiment_id,run_id,claim_id,verification_id,review_id,status,created_at) VALUES (?,?,?,?,?,?,?,?)",
+                    (failure_id,row["experiment_id"],row["run_id"],row["claim_id"],verification_id,review_id,"CONFIRMED",now()))
     return {"review_id":review_id,"decision":payload.decision,"failure_card_id":failure_id}
 
 @router.get("/failure-cards")
