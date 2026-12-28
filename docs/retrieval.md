@@ -46,6 +46,19 @@ The JSON dataset has a `sources` array (each source has a unique `title`, `text`
 
 Keep evaluation queries and relevance labels held out from tuning. Label relevance with human reviewers and report dataset size, language/script, domain, and annotator agreement alongside scores. Per-language scores with very few queries are descriptive only; they are not evidence of broad language coverage.
 
+## Evaluating verifier decisions
+
+To score stored verifier predictions against human-adjudicated claim/evidence labels, prepare a JSON file with a `cases` array. Each case requires `claim`, `evidence`, `gold_verdict`, and `predicted_verdict`; allowed verdicts are `SUPPORTED`, `CONTRADICTED`, and `INSUFFICIENT_EVIDENCE`. Set optional `evidence_cited` to a boolean to report the evidence-citation rate.
+
+Run:
+
+```bash
+cd backend
+python scripts/evaluate_verification.py path/to/verification-labels.json --output verification-results.json
+```
+
+The report includes accuracy, macro-F1, per-class precision/recall/F1, a confusion matrix, and evidence-citation rate. This tool scores supplied predictions only; it does not call a verifier or independently determine whether a claim is true. Human labels should be adjudicated against the supplied evidence, with unclear or disputed cases resolved before inclusion.
+
 ## Current limitations and next research work
 
 - Evidence is manually curated; source URLs are metadata and are not fetched automatically.
