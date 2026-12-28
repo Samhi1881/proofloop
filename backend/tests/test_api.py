@@ -158,3 +158,23 @@ def test_provider_status_reports_separate_verifier_configuration(monkeypatch):
         assert status.status_code == 200
         assert status.json()["independent_verifier_configured"] is True
         assert status.json()["verifier_model"] == "review-model"
+
+
+
+def test_human_review_rejects_contradiction_without_linked_evidence(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "review-guard-test.db")
+    with TestClient(main.app) as client:
+        with main.connection() as db:
+            db.execute("INSERT INTO experiments (id,name,language_profile,target_provider,target_model,question_count,repetitions,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                ("EXP-GUARD","Review guard","English","mock","mock",1,1,"MODEL_RUNS_COMPLETE","2026-12-28T00:00:00Z"))
+            db.execute("INSERT INTO questions (id,experiment_id,question_text,language_profile,challenge_type,difficulty,expected_answer,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                ("Q-GUARD","EXP-GUARD","Test claim?","English","factual","easy","Evidence-based","APPROVED","2026-12-28T00:00:00Z"))
+            db.execute("INSERT INTO model_runs (id,experiment_id,question_id,repetition,provider,model,prompt,response,latency_ms,prompt_tokens,completion_tokens,status,error_code,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("RUN-GUARD","EXP-GUARD","Q-GUARD",1,"mock","mock","question","Claim.",1,1,1,"SUCCEEDED",None,"2026-12-28T00:00:00Z"))
+            db.execute("INSERT INTO claims (id,run_id,experiment_id,claim_text,language,entities_json,extraction_confidence,created_at) VALUES (?,?,?,?,?,?,?,?)",
+                ("CLM-GUARD","RUN-GUARD","EXP-GUARD","This is a testable factual claim.","English","[]",0.9,"2026-12-28T00:00:00Z"))
+            db.execute("INSERT INTO verifications (id,claim_id,verdict,rationale,confidence,evidence_ids_json,verifier_model,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                ("VER-GUARD","CLM-GUARD","CONTRADICTED","No evidence attached.",0.9,"[]","mock","PENDING_HUMAN_REVIEW","2026-12-28T00:00:00Z"))
+        response = client.post("/api/v1/verifications/VER-GUARD/review", json={"decision":"CONFIRMED"})
+        assert response.status_code == 409
+        assert "cited evidence" in response.json()["detail"]
