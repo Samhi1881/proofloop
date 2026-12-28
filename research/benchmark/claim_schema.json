@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://proofloop.example/schemas/claim-v1.json",
+  "title": "ProofLoop annotated factual claim",
+  "type": "object",
+  "required": ["claim_id", "text", "gold_verdict", "evidence", "language_pair", "script", "split", "adjudicated"],
+  "properties": {
+    "claim_id": {"type": "string", "minLength": 1},
+    "text": {"type": "string", "minLength": 1, "description": "Original claim text; preserve code-mixing, spelling and script."},
+    "normalized_text": {"type": ["string", "null"], "description": "Optional normalization; never replace original text."},
+    "gold_verdict": {"enum": ["SUPPORTED", "CONTRADICTED", "INSUFFICIENT_EVIDENCE", "CONFLICTING_EVIDENCE"]},
+    "evidence": {"type": "array", "items": {"type": "object", "required": ["source_id", "quote", "url_or_citation"], "properties": {"source_id": {"type": "string"}, "quote": {"type": "string"}, "url_or_citation": {"type": "string"}, "stance": {"enum": ["supports", "contradicts", "contextual"]}}}},
+    "language_pair": {"type": "string", "description": "Annotator-assessed language combination; use unknown when uncertain."},
+    "script": {"type": "string", "description": "Observed script(s), e.g. Latin, Devanagari, Telugu, mixed, unknown."},
+    "transliteration": {"type": ["boolean", "null"]},
+    "code_mixed": {"type": ["boolean", "null"]},
+    "domain": {"type": "string"},
+    "source_id": {"type": "string"},
+    "split": {"enum": ["train", "dev", "test"]},
+    "annotator_ids": {"type": "array", "items": {"type": "string"}},
+    "annotator_labels": {"type": "array", "items": {"enum": ["SUPPORTED", "CONTRADICTED", "INSUFFICIENT_EVIDENCE", "CONFLICTING_EVIDENCE"]}},
+    "annotator_confidence": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+    "adjudicated": {"type": "boolean"},
+    "adjudication_note": {"type": ["string", "null"]}
+  },
+  "additionalProperties": false
+}
