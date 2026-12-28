@@ -1,4 +1,5 @@
 import json
+import math
 import re
 import os
 import sqlite3
@@ -206,19 +207,27 @@ async def verify_run(run_id: str):
             data=parse_json(raw_verdict)
         else: data={"verdict":"INSUFFICIENT_EVIDENCE","rationale":"No matching curated evidence; this does not prove the claim false.","confidence":0.0,"evidence_ids":[]}
         verdict=data.get("verdict")
-        if verdict not in {"SUPPORTED","CONTRADICTED","INSUFFICIENT_EVIDENCE","CONFLICTING_EVIDENCE"}: verdict="INSUFFICIENT_EVIDENCE"
+        valid_verdicts={"SUPPORTED","CONTRADICTED","INSUFFICIENT_EVIDENCE","CONFLICTING_EVIDENCE"}
+        if verdict not in valid_verdicts: verdict="INSUFFICIENT_EVIDENCE"
         allowed={x["passage_id"] for x in evidence}
         ids=data.get("evidence_ids",[])
         if not isinstance(ids,list): ids=[]
         ids=list(dict.fromkeys(x for x in ids if isinstance(x,str) and x in allowed))
+        raw_confidence=data.get("confidence")
+        confidence_valid=(isinstance(raw_confidence,(int,float)) and not isinstance(raw_confidence,bool)
+            and math.isfinite(raw_confidence) and 0<=raw_confidence<=1)
+        confidence=float(raw_confidence) if confidence_valid else None
+        rationale=str(data.get("rationale","")).strip()[:3000]
         if verdict != "INSUFFICIENT_EVIDENCE" and not ids:
             verdict="INSUFFICIENT_EVIDENCE"
             confidence=0.0
             rationale="The verifier did not cite any retrieved evidence passage. A definitive verdict is withheld."
-        else:
-            confidence=data.get("confidence")
-            if not isinstance(confidence,(int,float)) or not 0<=confidence<=1: confidence=None
-            rationale=str(data.get("rationale",""))[:3000]
+        elif verdict != "INSUFFICIENT_EVIDENCE" and (not confidence_valid or not rationale):
+            verdict="INSUFFICIENT_EVIDENCE"
+            confidence=0.0
+            rationale="The verifier response lacked a valid confidence value or a rationale. A definitive verdict is withheld."
+        elif not confidence_valid:
+            confidence=0.0
         cited_evidence=[item for item in evidence if item["passage_id"] in ids]
         verification_id="VER-"+uuid4().hex[:10].upper()
         with connection() as db:
