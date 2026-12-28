@@ -280,3 +280,33 @@ def record_audit_event(db, event_type, *, actor_user_id=None, workspace_id=None,
          resource_type, resource_id, encoded, _iso(_utc_now(now))),
     )
     return event_id
+
+
+
+def get_workspace_experiment(db, user_id, workspace_id, experiment_id, allowed_roles=None):
+    """Fetch an experiment only through an active workspace membership."""
+    roles = allowed_roles or WORKSPACE_ROLES
+    require_workspace_role(db, user_id, workspace_id, roles)
+    return db.execute(
+        "SELECT * FROM experiments WHERE id=? AND workspace_id=?",
+        (experiment_id, workspace_id),
+    ).fetchone()
+
+
+def get_workspace_evidence_source(db, user_id, workspace_id, source_id, allowed_roles=None):
+    """Fetch an evidence source only through an active workspace membership."""
+    roles = allowed_roles or WORKSPACE_ROLES
+    require_workspace_role(db, user_id, workspace_id, roles)
+    return db.execute(
+        "SELECT * FROM evidence_sources WHERE id=? AND workspace_id=?",
+        (source_id, workspace_id),
+    ).fetchone()
+
+
+def list_workspace_experiments(db, user_id, workspace_id):
+    """List only experiments belonging to an actively accessible workspace."""
+    require_workspace_role(db, user_id, workspace_id, WORKSPACE_ROLES)
+    return db.execute(
+        "SELECT * FROM experiments WHERE workspace_id=? ORDER BY created_at DESC",
+        (workspace_id,),
+    ).fetchall()
