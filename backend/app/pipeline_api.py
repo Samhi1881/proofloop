@@ -416,7 +416,8 @@ def export_adjudicated_verification_dataset():
 
         if final_decision == "OVERTURNED":
             continue
-        if row["status"] != final_decision:
+        expected_status = "ADJUDICATED_BY_THIRD_REVIEWER" if len(reviews) == 3 else final_decision
+        if row["status"] != expected_status:
             excluded["invalid_adjudication_sequence"] += 1
             continue
         gold = "CONTRADICTED" if final_decision == "CONFIRMED" else "INSUFFICIENT_EVIDENCE"
