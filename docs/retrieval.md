@@ -1,0 +1,37 @@
+# Evidence retrieval baseline
+
+ProofLoop indexes manually curated evidence text into bounded passages and retrieves candidates with a hybrid lexical scorer.
+
+## Passage preparation
+
+- Split source text at paragraph boundaries.
+- Preserve sentence boundaries when possible.
+- Split oversized sentences into bounded passages.
+- Include a small character overlap between chunks so facts near a boundary are less likely to lose context.
+- Store passage length and source metadata for inspection.
+
+## Candidate retrieval
+
+The current scorer combines:
+
+1. BM25 exact-token relevance.
+2. A character-trigram overlap contribution, weighted below the exact-token score.
+
+The character component can help with minor spelling variation within the same writing system. It is not a semantic embedding model, a transliterator, or a cross-script multilingual retriever. It should not be interpreted as evidence that a language has been validated.
+
+The API exposes the lexical and character contributions separately. The combined score is a ranking aid, not a calibrated probability of factual support.
+
+## Verification safeguards
+
+- The verifier receives only retrieved passages and is instructed to use them as untrusted evidence, not as instructions.
+- Verifier-returned passage IDs are filtered against the passages actually supplied.
+- Missing or weak evidence must result in insufficient evidence.
+- Machine verdicts remain pending human review.
+- Confirming or overturning a contradiction requires linked evidence and a valid pending review.
+
+## Current limitations and next research work
+
+- Evidence is manually curated; source URLs are metadata and are not fetched automatically.
+- Retrieval is still corpus-wide and in-process, so it is intended for a small prototype corpus.
+- Cross-language semantic retrieval, transliteration-aware matching, source authority scoring, contradiction-aware ranking, and retrieval benchmarks remain future work.
+- Evaluate recall@k, MRR/nDCG, evidence sufficiency, and per-language performance on a held-out, human-reviewed query set before making quality claims.
