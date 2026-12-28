@@ -399,6 +399,8 @@ def test_adjudicated_dataset_export_maps_only_unambiguous_review_labels(tmp_path
                 ("VER-EXPORT", "CLM-EXPORT", "CONTRADICTED", "Machine rationale", 0.9, '["PASS-EXPORT"]', "verifier", "CONFIRMED", "2026-12-28T00:00:00+00:00"))
             db.execute("INSERT INTO human_reviews VALUES (?,?,?,?,?,?)",
                 ("REV-EXPORT", "VER-EXPORT", "CONFIRMED", "reviewer-17", "Reviewed against the cited source.", "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO human_reviews VALUES (?,?,?,?,?,?)",
+                ("REV-EXPORT-2", "VER-EXPORT", "CONFIRMED", "reviewer-18", "Independently agree with the cited contradiction.", "2026-12-28T00:01:00+00:00"))
         response = client.get("/api/v1/evaluations/verification-dataset")
         assert response.status_code == 200
         payload = response.json()
@@ -434,6 +436,9 @@ def test_adjudicated_dataset_export_excludes_ambiguous_or_unreasoned_reviews(tmp
                     (verification_id, claim_id, "CONTRADICTED", "Machine rationale", 0.8, "[]", "verifier", decision, "2026-12-28T00:00:00+00:00"))
                 db.execute("INSERT INTO human_reviews VALUES (?,?,?,?,?,?)",
                     ("REV-F"+suffix, verification_id, decision, reviewer, notes, "2026-12-28T00:00:00+00:00"))
+                db.execute("INSERT INTO human_reviews VALUES (?,?,?,?,?,?)",
+                    ("REV-F"+suffix+"-2", verification_id, decision, "reviewer-second-"+suffix, "Independent second reviewer rationale.", "2026-12-28T00:01:00+00:00"))
+                db.execute("UPDATE verifications SET status=? WHERE id=?", (decision, verification_id))
         response = client.get("/api/v1/evaluations/verification-dataset")
         assert response.status_code == 200
         payload = response.json()
