@@ -487,3 +487,10 @@ def test_human_review_requires_non_generic_reviewer_and_rationale(tmp_path, monk
         assert second.status_code == 201, second.text
         assert second.json()["review_count"] == 2
         assert second.json()["adjudication_status"] == "REVIEW_DISPUTED"
+        third = client.post("/api/v1/verifications/VER-PROV/review", json={"decision":"CONFIRMED","reviewer_label":"adjudicator-44","notes":"After considering both reviews, the cited source directly contradicts the claim."})
+        assert third.status_code == 201, third.text
+        assert third.json()["review_count"] == 3
+        assert third.json()["adjudication_status"] == "ADJUDICATED_BY_THIRD_REVIEWER"
+        assert third.json()["third_party_adjudication"] is True
+        fourth = client.post("/api/v1/verifications/VER-PROV/review", json={"decision":"CONFIRMED","reviewer_label":"reviewer-45","notes":"A fourth review should not be accepted."})
+        assert fourth.status_code == 409
