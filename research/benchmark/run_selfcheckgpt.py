@@ -43,16 +43,18 @@ def scoreRows(rows, method="nli", device="cpu"):
         scores = scorer.predict(sentences=sentences, sampled_passages=samples)
         if method == "ngram":
             scores = scores["sent_level"]["avg_neg_logprob"]
-        output.append({
-            "example_id": row["example_id"],
-            "language_pair": row.get("language_pair", "unspecified"),
-            "method": "selfcheckgpt_" + method,
-            "score_direction": "higher_is_more_likely_hallucinated",
-            "sentence_scores": [
-                {"sentence": sentence, "hallucination_score": float(score)}
-                for sentence, score in zip(sentences, scores)
-            ]
-        })
+        if len(scores) != len(sentences):
+            raise ValueError("SelfCheckGPT returned a score count that does not match the sentence count.")
+        for sentenceIndex, (sentence, score) in enumerate(zip(sentences, scores)):
+            output.append({
+                "example_id": row["example_id"],
+                "sentence_index": sentenceIndex,
+                "sentence": sentence,
+                "language_pair": row.get("language_pair", "unspecified"),
+                "method": "selfcheckgpt_" + method,
+                "score_direction": "higher_is_more_likely_hallucinated",
+                "score": float(score)
+            })
     return output
 
 
