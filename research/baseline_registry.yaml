@@ -1,0 +1,91 @@
+schema_version: 2
+updated_at: "2026-12-28"
+status_note: >
+  Registry tracks implementation and reproduction state, not benchmark evidence.
+  BM25 lexical retrieval and the paired comparison evaluator are implemented.
+  External method adapters and all comparative experiments remain pending.
+  No method is marked reproduced or benchmarked until its essential published
+  procedure, dataset, configuration and output artifacts are recorded.
+baselines:
+  - id: bm25_claim_match
+    family: retrieval
+    method: BM25 lexical retrieval followed by explicit claim-evidence matching
+    status: implemented_baseline_not_benchmarked
+    reproduction_claim: false
+  - id: selfcheckgpt
+    family: hallucination_detection
+    method: Black-box consistency scoring over multiple sampled responses
+    reference: "Manakul et al., SelfCheckGPT (EMNLP 2023)"
+    status: planned_adapter
+    reproduction_claim: false
+  - id: factscore
+    family: factual_precision
+    method: Atomic fact decomposition and support assessment against a knowledge source
+    reference: "Min et al., FActScore (EMNLP 2023)"
+    status: planned_adapter
+    reproduction_claim: false
+  - id: safe
+    family: search_augmented_verification
+    method: Search-Augmented Factuality Evaluator with iterative fact checking
+    reference: "Wei et al., SAFE (2024)"
+    status: planned_adapter
+    reproduction_claim: false
+  - id: ares
+    family: rag_evaluation
+    method: Learned judges for context relevance, answer faithfulness and answer relevance with prediction-powered inference
+    reference: "ARES (NAACL 2024)"
+    status: planned_adapter
+    reproduction_claim: false
+  - id: ragas
+    family: rag_evaluation
+    method: Reference-free RAG metrics for faithfulness, context precision/recall and answer relevance
+    status: planned_adapter
+    reproduction_claim: false
+  - id: multilingual_dense
+    family: retrieval
+    candidates: [BGE-M3, multilingual-e5]
+    status: planned
+    reproduction_claim: false
+  - id: hybrid_rrf
+    family: retrieval
+    method: BM25 plus dense retrieval with reciprocal-rank fusion
+    status: planned
+    reproduction_claim: false
+  - id: hybrid_rerank
+    family: retrieval
+    method: Hybrid retrieval followed by a multilingual cross-encoder reranker
+    status: planned
+    reproduction_claim: false
+  - id: direct_llm_judge
+    family: verification
+    method: Model-only claim judgement without independent evidence
+    status: planned
+    reproduction_claim: false
+  - id: evidence_llm_judge
+    family: verification
+    method: Claim judgement conditioned on retrieved evidence
+    status: implemented_in_prototype_not_benchmarked
+    reproduction_claim: false
+  - id: proofloop
+    family: proposed
+    method: Adversarial testing, evidence-grounded claim verification, human adjudication, correction and retesting
+    status: prototype_implemented_not_benchmarked
+    reproduction_claim: false
+datasets_to_assess:
+  - FEVER
+  - TruthfulQA
+  - HaluEval
+  - LongFact
+  - MIRACL
+  - Mr. TyDi
+  - LinCE
+  - GLUECoS
+  - CodeMixBench
+  - IndicKLAR
+  - COMI-LINGUA
+dataset_policy:
+  - Verify official source, licence, access terms, language coverage and annotation protocol before use.
+  - Keep question-family or source-level splits to reduce leakage where possible.
+  - Never merge incompatible task metrics into a single score.
+  - Report method-specific metrics separately from shared claim-verdict metrics.
+  - Do not claim a faithful reproduction based only on a similarly named prompt.

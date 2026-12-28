@@ -2,38 +2,107 @@
 
 **Catch. Verify. Correct.**
 
-ProofLoop is an open-source platform for stress-testing generative AI systems, verifying factual claims against independent evidence, recording human-reviewed failures, and measuring evidence-grounded corrections across multilingual and code-mixed inputs.
+ProofLoop is an open-source research prototype for stress-testing generative AI responses, extracting atomic factual claims, retrieving independent evidence, recording human-reviewed failures, drafting evidence-grounded corrections and retesting them.
 
-> Research honesty is a product feature. A metric is displayed only when it comes from a recorded run with a known sample size. Synthetic fixtures are labelled and never presented as live model results.
+> Research honesty is a product feature. A model verdict is provisional; only a human review decision can create a confirmed Failure Card. Metrics are reported only from persisted records with explicit denominators. No live benchmark result is claimed in this repository.
 
-## Project status
+## Implemented in the current development branch
 
-This repository is being bootstrapped. The first milestone is a small, end-to-end foundation: experiment configuration, adversarial question review, provider-backed model runs, claim/evidence verification, human review, and persistent Failure Cards. Advanced multilingual benchmarks and SOTA comparisons are staged behind explicit research and evaluation work.
+- Next.js / React / TypeScript dashboard.
+- FastAPI backend with SQLite persistence.
+- OpenAI-compatible target-model adapter, configured for Sarvam-105B through the documented V2 Chat Completions endpoint or for OpenAI through the Responses API.
+- Adversarial question generation and human question approval.
+- Repeated target-model response capture with latency and token metadata.
+- User-curated evidence text ingestion and passage splitting.
+- Transparent BM25 lexical retrieval.
+- LLM-assisted atomic claim extraction and evidence-conditioned verdicts.
+- Human review decisions stored separately from model verdicts.
+- Persistent Failure Cards for human-confirmed contradicted claims.
+- Evidence-grounded correction drafts and a separate retest step.
+- Descriptive metrics over human-adjudicated claims.
+- GitHub Actions backend tests and frontend build.
 
-## Core loop
+## Current limitations — read before using
 
-**BREAK → VERIFY → CONFIRM → FIX → RE-MEASURE**
+- Evidence must currently be pasted/imported as text by the user. The API stores URL metadata but does not crawl arbitrary web pages.
+- Retrieval is BM25 lexical search, not dense multilingual retrieval, hybrid retrieval or reranking.
+- The verifier is an LLM-assisted evidence-conditioned assessment, not a validated NLI model. A separate verifier model can be configured.
+- The language profile is user-selected metadata. The application does not yet provide a complete 23-language registry, automatic language identification, token-level code-switch detection, transliteration or validated language-specific performance results. Do not interpret provider/translation availability as measured model quality.
+- No public benchmark, held-out human-labelled test set, baseline comparison or ablation has been run. See [benchmark status](research/benchmark_results.md).
+- The local prototype has no authentication, tenant isolation, production rate limiting or formal security audit. Do not expose it publicly with sensitive data. See [security posture](docs/security.md).
 
-## Planned architecture
+## Sarvam-105B quick configuration
 
-- `frontend/` — Next.js, React, TypeScript and Tailwind user interface.
-- `backend/` — FastAPI service, experiment orchestration and persistence.
-- `research/` — literature review, baseline registry, model selection and protocols.
-- `docs/` — architecture, setup, API and language-support documentation.
-
-The exact language scope is configurable. ProofLoop does not assume that Romanized Indian-language text is English, and it does not claim equal validation across all language combinations.
+The existing OpenAI-compatible adapter calls Sarvam through V2 Chat Completions. Put your subscription key in `SARVAM_API_KEY` in the repository-root `.env` or `backend/.env`; the backend automatically selects `https://api.sarvam.ai/v2`, `chat_completions` mode and `sarvam-105b`. Set `OPENAI_MODEL=sarvam-105b-conversations` to use the conversational variant. The legacy `OPENAI_API_KEY` setting remains supported. Never commit either `.env` file. See [Sarvam provider setup](docs/providers/sarvam.md).
 
 ## Quick start
 
-Setup instructions will be expanded as the first runnable milestone is committed. See [docs/setup.md](docs/setup.md).
+Requires Python 3.11+ and Node.js 20.9+.
 
-## Scientific integrity
+### Backend
 
-- No fabricated model responses, citations, benchmark scores or human labels.
-- No language is labelled evaluated without recorded evaluation data.
-- Machine-generated judgements are kept separate from human review.
-- Baselines are described as reproductions only when the published method is faithfully implemented; otherwise they are labelled adaptations.
+```bash
+cd backend
+python -m venv .venv
+# Windows PowerShell: .venv\\Scripts\\Activate.ps1
+# macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+# Edit backend/.env: OPENAI_API_KEY and OPENAI_MODEL
+uvicorn app.main:app --reload --port 8000
+```
+
+### Frontend
+
+In a second terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:3000. API docs: http://localhost:8000/docs.
+
+### End-to-end workflow
+
+1. Configure backend credentials. Never place keys in frontend environment variables.
+2. Add authorised reference text in the Evidence Library.
+3. Create an experiment, generate and approve questions, then run the target model.
+4. Successful runs trigger claim extraction and evidence-conditioned verification.
+5. Review provisional machine verdicts. Confirmed contradicted claims create Failure Cards.
+6. Draft a correction, inspect it and run the independent retest.
+7. Review experiment records and Failure Cards. Human-adjudicated metrics are descriptive, in-sample statistics—not a held-out benchmark.
+
+Detailed instructions: [docs/setup.md](docs/setup.md).
+
+## Research and responsible AI
+
+- [Literature review](research/literature_review.md)
+- [Methodology](research/methodology.md)
+- [Baseline registry](research/baseline_registry.yaml)
+- [Ablation plan](research/ablation_study.md)
+- [Indic language analysis](research/indic_language_analysis.md)
+- [Benchmark results and NOT RUN register](research/benchmark_results.md)
+- [Security and privacy posture](docs/security.md)
+- [Submission framework](docs/submission-framework.md)
+
+## Core research hypothesis
+
+An uncertainty-guided, cross-lingual, evidence-grounded verification framework may improve factual failure detection and correction across Indian English–regional-language code-mixed inputs while maintaining acceptable precision, coverage, latency and cost. This is a hypothesis to test, not a result already established.
 
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).
+
+## Language registry
+
+The backend exposes `GET /api/v1/languages`, a registry of English and the 22 scheduled Indian languages, with native-script, Romanized and code-mixed experiment tracks. The frontend uses this registry for experiment configuration. All entries currently report `NOT_TESTED`; this is intentional until ProofLoop has real, human-reviewed evaluation records.
+
+Provider capability is distinct from measured reliability. Sarvam's current documentation lists Sarvam Translate for 23 languages (22 Indian languages plus English), while Sarvam-105B's documented chat coverage is 10 Indian languages plus English and accepts native-script, Romanized and code-mixed input. The registry exposes these as separate capability fields and does not imply that Sarvam-105B has been validated in every language.
+
+Official coverage references:
+- https://docs.sarvam.ai/api/getting-started/supported-languages
+- https://docs.sarvam.ai/api/token-factory/models/sarvam-105b
+
+The language registry is a starting inventory, not a quality benchmark. A language should be marked verified only after a documented test set, evidence checks and fluent-speaker review.

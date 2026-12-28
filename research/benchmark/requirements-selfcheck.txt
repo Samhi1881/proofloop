@@ -1,0 +1,8 @@
+# Optional dependency set for the official SelfCheckGPT implementation.
+# Install in an isolated research environment; model weights are downloaded at runtime.
+selfcheckgpt
+torch
+transformers
+sentencepiece
+bert-score
+spacy

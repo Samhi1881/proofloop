@@ -1,0 +1,8 @@
+{
+  "dataset": {
+    "name": "proofloop-human-verification-pilot",
+    "version": "0.1",
+    "description": "Replace the empty cases array with independently adjudicated claim-evidence examples before evaluation."
+  },
+  "cases": []
+}
