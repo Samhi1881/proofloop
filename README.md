@@ -33,7 +33,7 @@ ProofLoop is an open-source research prototype for stress-testing generative AI 
 
 ## Sarvam-105B quick configuration
 
-The existing OpenAI-compatible adapter can call Sarvam without a code rewrite. In `backend/.env`, set your Sarvam subscription key as `OPENAI_API_KEY`, `OPENAI_BASE_URL=https://api.sarvam.ai/v2`, `OPENAI_API_MODE=chat_completions`, and `OPENAI_MODEL=sarvam-105b`. The adapter calls `POST /v2/chat/completions`. See [Sarvam provider setup](docs/providers/sarvam.md). The `OPENAI_API_KEY` variable name is retained for compatibility; its value is your Sarvam key. Never commit `backend/.env`.
+The existing OpenAI-compatible adapter calls Sarvam through V2 Chat Completions. Put your subscription key in `SARVAM_API_KEY` in the repository-root `.env` or `backend/.env`; the backend automatically selects `https://api.sarvam.ai/v2`, `chat_completions` mode and `sarvam-105b`. Set `OPENAI_MODEL=sarvam-105b-conversations` to use the conversational variant. The legacy `OPENAI_API_KEY` setting remains supported. Never commit either `.env` file. See [Sarvam provider setup](docs/providers/sarvam.md).
 
 ## Quick start
 
