@@ -225,8 +225,10 @@ async def verify_run(run_id: str):
                     ("CE-"+uuid4().hex[:10].upper(),claim_id,item["passage_id"],rank,item["score"],now()))
             db.execute("""INSERT INTO verifications (id,claim_id,verdict,rationale,confidence,evidence_ids_json,verifier_model,status,created_at)
                 VALUES (?,?,?,?,?,?,?,?,?)""",(verification_id,claim_id,verdict,rationale,confidence,json.dumps(ids),model,"PENDING_HUMAN_REVIEW",now()))
-        results.append({"claim_id":claim_id,"claim_text":claim_text,"verification_id":verification_id,"verdict":verdict,
-            "confidence":confidence,"rationale":rationale,"evidence":cited_evidence})
+        results.append({"claim_id":claim_id,"claim_text":claim_text,"source_quote":entry.get("source_quote"),
+            "response_start":entry.get("response_start"),"response_end":entry.get("response_end"),
+            "verification_id":verification_id,"verdict":verdict,"confidence":confidence,
+            "rationale":rationale,"evidence":cited_evidence})
     return {"run_id":run_id,"claims":results,"claim_count":len(results),"status":"PENDING_HUMAN_REVIEW","model":model,
         "verifier_independence":"SEPARATE_PROVIDER" if independent else ("SAME_MODEL_AS_TARGET" if model == run["model"] else "SAME_PROVIDER_DIFFERENT_MODEL"),
         "retriever":"BM25 + character trigrams"}
