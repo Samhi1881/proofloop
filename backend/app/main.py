@@ -14,6 +14,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from . import reliability
+from .language_registry import get_registry
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
@@ -150,6 +151,11 @@ async def chat_completion(messages: list[dict], model: str, temperature: float =
 @app.on_event("startup")
 def startup():
     initialize_database()
+
+
+@app.get("/api/v1/languages")
+def language_registry():
+    return get_registry()
 
 
 @app.get("/health")
