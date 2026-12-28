@@ -197,3 +197,28 @@ def revoke_session(db, session_token, *, now=None):
         (current, _token_hash(session_token)),
     )
     return cursor.rowcount == 1
+
+
+
+def get_workspace_membership(db, user_id, workspace_id):
+    """Return an active membership only when both user and workspace are active."""
+    return db.execute(
+        """SELECT m.id, m.workspace_id, m.user_id, m.role
+           FROM workspace_memberships m
+           JOIN users u ON u.id = m.user_id
+           JOIN workspaces w ON w.id = m.workspace_id
+           WHERE m.user_id=? AND m.workspace_id=?
+             AND m.status='ACTIVE' AND u.status='ACTIVE' AND w.status='ACTIVE'""",
+        (user_id, workspace_id),
+    ).fetchone()
+
+
+def require_workspace_role(db, user_id, workspace_id, allowed_roles):
+    """Return membership or raise PermissionError; never trust a client role."""
+    allowed = set(allowed_roles)
+    if not allowed or not allowed.issubset(WORKSPACE_ROLES):
+        raise ValueError("Allowed roles must be a non-empty subset of workspace roles.")
+    membership = get_workspace_membership(db, user_id, workspace_id)
+    if membership is None or membership["role"] not in allowed:
+        raise PermissionError("An active workspace membership with the required role is required.")
+    return membership
