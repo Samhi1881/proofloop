@@ -21,7 +21,7 @@ DATABASE_PATH = Path(os.getenv("PROOFLOOP_DATABASE_PATH", "proofloop.db"))
 API_KEY = os.getenv("OPENAI_API_KEY", "")
 BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
 DEFAULT_MODEL = os.getenv("OPENAI_MODEL", "")
-API_MODE = os.getenv("OPENAI_API_MODE", "chat_completions").strip().lower()
+API_MODE = os.getenv("OPENAI_API_MODE", "responses").strip().lower()
 
 app = FastAPI(title="ProofLoop API", version="0.2.0", description="Evidence-grounded multilingual GenAI reliability experiments")
 app.add_middleware(
