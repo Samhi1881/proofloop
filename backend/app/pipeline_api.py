@@ -362,7 +362,7 @@ def export_adjudicated_verification_dataset():
             JOIN claims c ON c.id=v.claim_id
             JOIN model_runs r ON r.id=c.run_id
             JOIN questions q ON q.id=r.question_id
-            WHERE v.status IN ('CONFIRMED', 'INSUFFICIENT_EVIDENCE', 'OVERTURNED')
+            WHERE v.status IN ('CONFIRMED', 'INSUFFICIENT_EVIDENCE', 'OVERTURNED', 'ADJUDICATED_BY_THIRD_REVIEWER')
             ORDER BY v.created_at, v.id
         """).fetchall()
         reviews_by_verification = {}
