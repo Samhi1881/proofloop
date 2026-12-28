@@ -67,6 +67,17 @@ python scripts/evaluate_verification.py path/to/human-benchmark.json --require-h
 
 Strict mode requires a dataset name/version and, for every case, `annotation_status: "ADJUDICATED"`, `source_id`, `annotator_id`, `annotated_at`, and a non-empty `adjudication_rationale`. It rejects draft or untraceable labels. The evaluator checks that provenance fields are present; it cannot prove that a named person performed the adjudication or that the rationale is correct. Keep reviewer identities pseudonymous in shared benchmark files and maintain consent/access controls for any identity mapping. The existing `verification_sample.json` is illustrative synthetic data and must not be run in strict human-benchmark mode or reported as human-validated performance.
 
+## Measuring reviewer agreement
+
+When two reviewers independently label the same claim-evidence cases, use `backend/scripts/evaluate_annotation_agreement.py` to report raw observed agreement and Cohen's kappa:
+
+```bash
+cd backend
+python scripts/evaluate_annotation_agreement.py path/to/double-annotations.json --output annotation-agreement.json
+```
+
+The input has an `annotations` array. Each entry requires `case_id`, a pseudonymous `reviewer_id`, and a verdict from the three supported labels. Every case must have exactly two annotations from distinct reviewers. Reviewers should label independently before seeing each other's decisions; resolve disagreements through a documented adjudication process. Cohen's kappa adjusts observed agreement for chance agreement, but can be unstable with small samples or highly imbalanced labels. Report the case count, class distribution, and raw agreement alongside kappa. Agreement does not establish that the labels are factually correct.
+
 ## Current limitations and next research work
 
 - Evidence is manually curated; source URLs are metadata and are not fetched automatically.
