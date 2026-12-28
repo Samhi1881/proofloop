@@ -109,3 +109,9 @@ def test_claim_pipeline_with_mocked_model(tmp_path, monkeypatch):
         assert retested.json()["verdict"] == "SUPPORTED"
         cards = client.get("/api/v1/failure-cards")
         assert cards.json()["count"] == 1
+        export = client.get(f"/api/v1/experiments/{experiment['id']}/export")
+        assert export.status_code == 200
+        assert len(export.json()["runs"]) == 1
+        replay = client.get(f"/api/v1/failure-cards/{failure_id}/replay")
+        assert replay.status_code == 200
+        assert replay.json()["live_model_rerun"] is False
