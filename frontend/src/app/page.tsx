@@ -51,6 +51,9 @@ export default function Home() {
   const [retestResult, setRetestResult] = useState('');
 
   useEffect(() => {
+    const savedPersona = window.localStorage.getItem('proofloop-persona');
+    if (savedPersona && personas.some(item => item.id === savedPersona)) setPersona(savedPersona);
+    else setShowPersonaPicker(true);
     fetch('http://localhost:8000/api/v1/languages').then(r => r.ok ? r.json() : {items:[]}).then(data => setLanguageRegistry(data.items ?? [])).catch(() => setLanguageRegistry([]));
     fetch('http://localhost:8000/api/v1/experiments')
       .then(response => { if (!response.ok) throw new Error('API unavailable'); return response.json(); })
