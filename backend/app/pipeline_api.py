@@ -212,3 +212,51 @@ def human_adjudicated_metrics(experiment_id: str):
         "label_policy":"Human CONFIRMED is positive; OVERTURNED is negative. Machine CONTRADICTED is predicted positive. UNCLEAR and INSUFFICIENT_EVIDENCE reviews are excluded.",
         "status":"MEASURED" if total else "NOT_ENOUGH_HUMAN_LABELS",
         "warning":"This is an in-sample descriptive metric on human-reviewed claims, not a held-out benchmark or proof of generalisation."}
+
+
+@router.get("/failure-cards/{failure_id}")
+def failure_card_detail(failure_id: str):
+    with connection() as db:
+        row=db.execute("""SELECT f.*,c.claim_text,c.language,v.verdict,v.rationale,v.confidence,
+            r.response AS original_response,r.prompt,e.name AS experiment_name
+            FROM failure_cards f JOIN claims c ON c.id=f.claim_id
+            JOIN verifications v ON v.id=f.verification_id JOIN model_runs r ON r.id=f.run_id
+            JOIN experiments e ON e.id=f.experiment_id WHERE f.id=?""",(failure_id,)).fetchone()
+        if row is None: raise HTTPException(status_code=404,detail="Failure Card not found.")
+        result=dict(row)
+        evidence=db.execute("""SELECT p.id,p.text,s.title,s.source_url,s.publisher,s.language
+            FROM claim_evidence ce JOIN evidence_passages p ON p.id=ce.passage_id
+            JOIN evidence_sources s ON s.id=p.source_id WHERE ce.claim_id=? ORDER BY ce.rank""",(row["claim_id"],)).fetchall()
+        result["evidence"]=[dict(item) for item in evidence]
+        result["reviews"]=[dict(item) for item in db.execute("SELECT * FROM human_reviews WHERE verification_id=? ORDER BY created_at",(row["verification_id"],)).fetchall()]
+        result["corrections"]=[dict(item) for item in db.execute("SELECT * FROM corrections WHERE run_id=? ORDER BY created_at",(row["run_id"],)).fetchall()]
+    return result
+
+
+@router.get("/experiments/{experiment_id}/export")
+def export_experiment(experiment_id: str):
+    with connection() as db:
+        experiment=db.execute("SELECT * FROM experiments WHERE id=?",(experiment_id,)).fetchone()
+        if experiment is None: raise HTTPException(status_code=404,detail="Experiment not found.")
+        runs=[dict(row) for row in db.execute("SELECT * FROM model_runs WHERE experiment_id=? ORDER BY created_at",(experiment_id,)).fetchall()]
+        questions=[dict(row) for row in db.execute("SELECT * FROM questions WHERE experiment_id=? ORDER BY created_at",(experiment_id,)).fetchall()]
+        claims=[dict(row) for row in db.execute("SELECT * FROM claims WHERE experiment_id=? ORDER BY created_at",(experiment_id,)).fetchall()]
+        failures=[dict(row) for row in db.execute("SELECT * FROM failure_cards WHERE experiment_id=? ORDER BY created_at",(experiment_id,)).fetchall()]
+    return {"experiment":dict(experiment),"questions":questions,"runs":runs,"claims":claims,
+        "failure_cards":failures,"exported_at":now(),
+        "note":"Export of persisted records only; no held-out benchmark performance is implied."}
+
+
+@router.get("/failure-cards/{failure_id}/replay")
+def replay_stored_failure(failure_id: str):
+    with connection() as db:
+        card=db.execute("SELECT * FROM failure_cards WHERE id=?",(failure_id,)).fetchone()
+        if card is None: raise HTTPException(status_code=404,detail="Failure Card not found.")
+        run=db.execute("SELECT * FROM model_runs WHERE id=?",(card["run_id"],)).fetchone()
+        claim=db.execute("SELECT * FROM claims WHERE id=?",(card["claim_id"],)).fetchone()
+        verification=db.execute("SELECT * FROM verifications WHERE id=?",(card["verification_id"],)).fetchone()
+        reviews=db.execute("SELECT * FROM human_reviews WHERE verification_id=? ORDER BY created_at",(card["verification_id"],)).fetchall()
+    return {"replay_type":"STORED_RECORD_REPLAY","live_model_rerun":False,"failure_card":dict(card),
+        "original_run":dict(run),"claim":dict(claim),"verification":dict(verification),
+        "human_reviews":[dict(item) for item in reviews],
+        "note":"This reproduces stored records only. It does not call a model or recreate the original stochastic output."}
