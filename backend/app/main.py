@@ -16,12 +16,12 @@ from pydantic import BaseModel, Field
 from . import reliability
 from .language_registry import get_registry
 
-# Load backend/.env first, then the repository-root .env as a convenient fallback.
-# Existing process variables and backend/.env values take precedence.
+# Load the repository-root .env first so the existing SARVAM_API_KEY works.
+# backend/.env supplies any additional settings; process variables take precedence.
 BACKEND_ENV = Path(__file__).resolve().parents[1] / ".env"
 ROOT_ENV = Path(__file__).resolve().parents[2] / ".env"
-load_dotenv(BACKEND_ENV)
 load_dotenv(ROOT_ENV)
+load_dotenv(BACKEND_ENV)
 
 DATABASE_PATH = Path(os.getenv("PROOFLOOP_DATABASE_PATH", "proofloop.db"))
 SARVAM_KEY = os.getenv("SARVAM_API_KEY", "")
