@@ -28,7 +28,7 @@ The sampled passages must be independently generated from the same prompt/model 
 python run_selfcheckgpt.py --input selfcheck_input.jsonl --output selfcheck_scores.jsonl --method nli --device cpu
 ```
 
-The output contains sentence-level anomaly scores; higher means more likely non-factual. Evaluate scores against binary human factuality labels using:
+The output is one JSONL row per sentence, with `example_id`, `sentence_index`, `sentence`, and anomaly `score`; higher means more likely non-factual. Join these rows to independently adjudicated binary sentence labels by `(example_id, sentence_index)` to create `gold_hallucinated`. Evaluate scores using:
 
 ```bash
 python evaluate_binary_scores.py --input selfcheck_gold_scores.jsonl --output selfcheck_metrics.json --threshold 0.5
