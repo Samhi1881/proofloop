@@ -55,8 +55,24 @@ class EvidenceCreate(BaseModel):
 
 class ReviewCreate(BaseModel):
     decision: str = Field(pattern="^(CONFIRMED|OVERTURNED|UNCLEAR|INSUFFICIENT_EVIDENCE)$")
-    reviewer_label: str = Field(default="reviewer", max_length=80)
-    notes: str = Field(default="", max_length=3000)
+    reviewer_label: str = Field(min_length=2, max_length=80)
+    notes: str = Field(min_length=12, max_length=3000)
+
+    @field_validator("reviewer_label")
+    @classmethod
+    def validate_reviewer_label(cls, value):
+        cleaned = value.strip()
+        if cleaned.casefold() in {"reviewer", "student-review", "language-reviewer", "anonymous"}:
+            raise ValueError("Use a non-generic reviewer label or handle.")
+        return cleaned
+
+    @field_validator("notes")
+    @classmethod
+    def validate_review_notes(cls, value):
+        cleaned = value.strip()
+        if len(cleaned) < 12:
+            raise ValueError("Provide a meaningful adjudication rationale of at least 12 characters.")
+        return cleaned
 class ModelChoice(BaseModel):
     model: str | None = Field(default=None, max_length=160)
 
