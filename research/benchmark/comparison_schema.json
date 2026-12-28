@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ProofLoop paired system comparison record",
+  "type": "object",
+  "required": ["example_id", "gold_verdict", "adjudicated", "predictions"],
+  "properties": {
+    "example_id": {"type": "string", "minLength": 1},
+    "gold_verdict": {"enum": ["SUPPORTED", "CONTRADICTED", "INSUFFICIENT_EVIDENCE", "CONFLICTING_EVIDENCE"]},
+    "adjudicated": {"type": "boolean"},
+    "language_pair": {"type": "string"},
+    "relevant_passage_ids": {"type": "array", "items": {"type": "string"}},
+    "predictions": {
+      "type": "object",
+      "minProperties": 2,
+      "additionalProperties": {
+        "type": "object",
+        "required": ["verdict"],
+        "properties": {
+          "verdict": {"enum": ["SUPPORTED", "CONTRADICTED", "INSUFFICIENT_EVIDENCE", "CONFLICTING_EVIDENCE"]},
+          "latency_ms": {"type": "number", "minimum": 0},
+          "cost_usd": {"type": "number", "minimum": 0},
+          "retrieved_passage_ids": {"type": "array", "items": {"type": "string"}}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}
