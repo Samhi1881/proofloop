@@ -16,13 +16,20 @@ from pydantic import BaseModel, Field
 from . import reliability
 from .language_registry import get_registry
 
-load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+# Load backend/.env first, then the repository-root .env as a convenient fallback.
+# Existing process variables and backend/.env values take precedence.
+BACKEND_ENV = Path(__file__).resolve().parents[1] / ".env"
+ROOT_ENV = Path(__file__).resolve().parents[2] / ".env"
+load_dotenv(BACKEND_ENV)
+load_dotenv(ROOT_ENV)
 
 DATABASE_PATH = Path(os.getenv("PROOFLOOP_DATABASE_PATH", "proofloop.db"))
-API_KEY = os.getenv("OPENAI_API_KEY", "")
-BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
-DEFAULT_MODEL = os.getenv("OPENAI_MODEL", "")
-API_MODE = os.getenv("OPENAI_API_MODE", "responses").strip().lower()
+SARVAM_KEY = os.getenv("SARVAM_API_KEY", "")
+API_KEY = SARVAM_KEY or os.getenv("OPENAI_API_KEY", "")
+IS_SARVAM = bool(SARVAM_KEY) or os.getenv("OPENAI_BASE_URL", "").startswith("https://api.sarvam.ai")
+BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.sarvam.ai/v2" if IS_SARVAM else "https://api.openai.com/v1").rstrip("/")
+DEFAULT_MODEL = os.getenv("OPENAI_MODEL", "sarvam-105b" if IS_SARVAM else "")
+API_MODE = os.getenv("OPENAI_API_MODE", "chat_completions" if IS_SARVAM else "responses").strip().lower()
 
 app = FastAPI(title="ProofLoop API", version="0.2.0", description="Evidence-grounded multilingual GenAI reliability experiments")
 app.add_middleware(
@@ -117,7 +124,7 @@ def serialize(row: sqlite3.Row) -> dict:
 
 def require_provider(model: str | None = None):
     if not API_KEY:
-        raise HTTPException(status_code=503, detail="Provider is not configured. Set OPENAI_API_KEY in the backend environment.")
+        raise HTTPException(status_code=503, detail="Provider is not configured. Set SARVAM_API_KEY or OPENAI_API_KEY in the root or backend .env file.")
     selected_model = model or DEFAULT_MODEL
     if not selected_model:
         raise HTTPException(status_code=503, detail="Set OPENAI_MODEL or provide a model identifier.")
@@ -187,7 +194,7 @@ def health():
 
 @app.get("/api/v1/providers/status")
 def provider_status():
-    return {"provider": "openai-compatible", "api_mode": API_MODE, "configured": bool(API_KEY and DEFAULT_MODEL), "model_configured": bool(DEFAULT_MODEL)}
+    return {"provider": "sarvam" if IS_SARVAM else "openai-compatible", "api_mode": API_MODE, "configured": bool(API_KEY and DEFAULT_MODEL), "model_configured": bool(DEFAULT_MODEL), "model": DEFAULT_MODEL or None}
 
 
 @app.get("/api/v1/experiments")
