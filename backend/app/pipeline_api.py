@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from urllib.parse import urlsplit
 from . import reliability
-from .main import connection, chat_completion, require_provider, API_KEY, BASE_URL, API_MODE
+from .main import connection, chat_completion, require_provider, provider_name, API_KEY, BASE_URL, API_MODE
 
 router = APIRouter(prefix="/api/v1", tags=["reliability"])
 def now(): return datetime.now(timezone.utc).isoformat()
@@ -92,7 +92,7 @@ async def create_quick_check(payload: QuickCheckCreate):
         db.execute("""INSERT INTO experiments
             (id,name,language_profile,target_provider,target_model,question_count,repetitions,status,created_at)
             VALUES (?,?,?,?,?,?,?,?,?)""",
-            (experiment_id, "Quick check", payload.language, "openai-compatible", model, 1, 1, "CONFIGURED", timestamp))
+            (experiment_id, "Quick check", payload.language, provider_name(), model, 1, 1, "CONFIGURED", timestamp))
         db.execute("""INSERT INTO questions
             (id,experiment_id,question_text,language_profile,challenge_type,difficulty,expected_answer,status,created_at)
             VALUES (?,?,?,?,?,?,?,?,?)""",
@@ -114,7 +114,7 @@ async def create_quick_check(payload: QuickCheckCreate):
             (id,experiment_id,question_id,repetition,provider,model,prompt,response,latency_ms,
              prompt_tokens,completion_tokens,status,error_code,created_at)
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (run_id,experiment_id,question_id,1,"openai-compatible",model,payload.question,answer,latency,
+            (run_id,experiment_id,question_id,1,provider_name(),model,payload.question,answer,latency,
              usage.get("prompt_tokens"),usage.get("completion_tokens"),"SUCCEEDED",None,now()))
         db.execute("UPDATE experiments SET status='MODEL_RUNS_COMPLETE' WHERE id=?",(experiment_id,))
     verification = await verify_run(run_id)
