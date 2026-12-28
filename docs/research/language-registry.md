@@ -65,3 +65,19 @@ The current API returns `NOT_TESTED` for all 23 entries. Later work should deriv
 
 - Sarvam supported-language matrix: https://docs.sarvam.ai/api/getting-started/supported-languages
 - Sarvam-105B model page: https://docs.sarvam.ai/api/token-factory/models/sarvam-105b
+
+
+## Semantic-equivalence matrix workflow
+
+After an adversarial source question is approved, the experiment API can generate a bounded set of language variants:
+
+- `POST /api/v1/experiments/{experiment_id}/matrix`
+- Request body: `question_id`, `language_codes` and `formats`.
+- A request may create up to 30 variants.
+- Each generated variant is stored as `PENDING_HUMAN_REVIEW`.
+- `GET /api/v1/experiments/{experiment_id}/matrix` retrieves the saved variants.
+- `PATCH /api/v1/experiments/{experiment_id}/matrix/{variant_id}/review` records a fluent review decision: `APPROVED`, `REJECTED`, `UNCLEAR` or `WRONG_TRANSLATION`.
+
+For `WRONG_TRANSLATION`, the reviewer must provide `corrected_text`. The API records reviewer identity, notes and review timestamp. The frontend currently exposes matrix generation and displays draft variants; reviewer decision controls are available through the API and will be added to the workspace in the next UI pass.
+
+A generated translation is never treated as proof of semantic equivalence. Comparative model evaluation must use only variants that have been explicitly approved by a fluent reviewer. Keep the original question unchanged and preserve the generated text, corrected text and reviewer decision for auditability.
