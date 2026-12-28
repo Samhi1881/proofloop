@@ -160,6 +160,8 @@ async def verify_run(run_id: str):
         normalized=" ".join(re.findall(r"\w+",claim_text.casefold(),flags=re.UNICODE))
         if len(claim_text)<12 or not normalized or normalized in seen_claims:
             continue
+        if reliability.claim_is_duplicate(claim_text,[item["claim_text"] for item in unique_claims]):
+            continue
         seen_claims.add(normalized)
         entry=dict(entry)
         entry["claim_text"]=claim_text
