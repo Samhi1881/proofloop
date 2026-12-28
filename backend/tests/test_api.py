@@ -374,3 +374,70 @@ def test_definitive_verdict_requires_valid_confidence_and_rationale(tmp_path, mo
         assert claim["verdict"] == "INSUFFICIENT_EVIDENCE"
         assert claim["confidence"] == 0.0
         assert "valid confidence" in claim["rationale"]
+
+
+
+def test_adjudicated_dataset_export_maps_only_unambiguous_review_labels(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "adjudicated-export-test.db")
+    with TestClient(main.app) as client:
+        with main.connection() as db:
+            db.execute("INSERT INTO experiments VALUES (?,?,?,?,?,?,?,?,?)",
+                ("EXP-EXPORT", "Export test", "English", "test", "model", 1, 1, "COMPLETE", "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO questions VALUES (?,?,?,?,?,?,?,?,?)",
+                ("Q-EXPORT", "EXP-EXPORT", "Is the claim supported by evidence?", "English", "factual", "easy", "", "APPROVED", "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO model_runs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("RUN-EXPORT", "EXP-EXPORT", "Q-EXPORT", 1, "test", "model", "prompt", "The claim is false.", 1, 1, 1, "SUCCEEDED", None, "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO evidence_sources (id,title,source_url,publisher,language,source_type,licence,content_sha256,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                ("SRC-EXPORT", "Test source", "https://example.org", "Test publisher", "English", "official", "test", "hash", "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO evidence_passages VALUES (?,?,?,?,?,?)",
+                ("PASS-EXPORT", "SRC-EXPORT", 0, "The evidence passage supports the review.", 8, "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO claims (id,run_id,experiment_id,claim_text,language,entities_json,created_at) VALUES (?,?,?,?,?,?,?)",
+                ("CLM-EXPORT", "RUN-EXPORT", "EXP-EXPORT", "The claim is false.", "English", "[]", "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO claim_evidence VALUES (?,?,?,?,?,?)",
+                ("CE-EXPORT", "CLM-EXPORT", "PASS-EXPORT", 1, 1.0, "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO verifications VALUES (?,?,?,?,?,?,?,?,?)",
+                ("VER-EXPORT", "CLM-EXPORT", "CONTRADICTED", "Machine rationale", 0.9, '["PASS-EXPORT"]', "verifier", "CONFIRMED", "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO human_reviews VALUES (?,?,?,?,?,?)",
+                ("REV-EXPORT", "VER-EXPORT", "CONFIRMED", "reviewer-17", "Reviewed against the cited source.", "2026-12-28T00:00:00+00:00"))
+        response = client.get("/api/v1/evaluations/verification-dataset")
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["count"] == 1
+        case = payload["cases"][0]
+        assert case["gold_verdict"] == "CONTRADICTED"
+        assert case["predicted_verdict"] == "CONTRADICTED"
+        assert case["annotator_id"] == "reviewer-17"
+        assert case["source_id"] == "SRC-EXPORT"
+        assert case["evidence_type"] == "official"
+        assert case["annotation_status"] == "ADJUDICATED"
+
+
+def test_adjudicated_dataset_export_excludes_ambiguous_or_unreasoned_reviews(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "adjudicated-export-filter-test.db")
+    with TestClient(main.app) as client:
+        with main.connection() as db:
+            db.execute("INSERT INTO experiments VALUES (?,?,?,?,?,?,?,?,?)",
+                ("EXP-FILTER", "Export filter test", "English", "test", "model", 1, 1, "COMPLETE", "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO questions VALUES (?,?,?,?,?,?,?,?,?)",
+                ("Q-FILTER", "EXP-FILTER", "Is the claim supported by evidence?", "English", "factual", "easy", "", "APPROVED", "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO model_runs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("RUN-FILTER", "EXP-FILTER", "Q-FILTER", 1, "test", "model", "prompt", "A factual claim.", 1, 1, 1, "SUCCEEDED", None, "2026-12-28T00:00:00+00:00"))
+            for suffix, decision, reviewer, notes in (
+                ("A", "OVERTURNED", "reviewer-1", "Not enough evidence to confirm contradiction."),
+                ("B", "CONFIRMED", "reviewer", "A rationale exists but reviewer identity is generic."),
+                ("C", "CONFIRMED", "reviewer-3", "")
+            ):
+                claim_id, verification_id = "CLM-F"+suffix, "VER-F"+suffix
+                db.execute("INSERT INTO claims (id,run_id,experiment_id,claim_text,language,entities_json,created_at) VALUES (?,?,?,?,?,?,?)",
+                    (claim_id, "RUN-FILTER", "EXP-FILTER", "A factual claim.", "English", "[]", "2026-12-28T00:00:00+00:00"))
+                db.execute("INSERT INTO verifications VALUES (?,?,?,?,?,?,?,?,?)",
+                    (verification_id, claim_id, "CONTRADICTED", "Machine rationale", 0.8, "[]", "verifier", decision, "2026-12-28T00:00:00+00:00"))
+                db.execute("INSERT INTO human_reviews VALUES (?,?,?,?,?,?)",
+                    ("REV-F"+suffix, verification_id, decision, reviewer, notes, "2026-12-28T00:00:00+00:00"))
+        response = client.get("/api/v1/evaluations/verification-dataset")
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["count"] == 0
+        assert payload["excluded"]["missing_reviewer_label"] == 1
+        assert payload["excluded"]["missing_adjudication_rationale"] == 1
+        assert "OVERTURNED is excluded" in payload["limitations"][0]
