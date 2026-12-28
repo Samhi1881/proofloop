@@ -94,3 +94,15 @@ An uncertainty-guided, cross-lingual, evidence-grounded verification framework m
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).
+
+## Language registry
+
+The backend exposes `GET /api/v1/languages`, a registry of English and the 22 scheduled Indian languages, with native-script, Romanized and code-mixed experiment tracks. The frontend uses this registry for experiment configuration. All entries currently report `NOT_TESTED`; this is intentional until ProofLoop has real, human-reviewed evaluation records.
+
+Provider capability is distinct from measured reliability. Sarvam's current documentation lists Sarvam Translate for 23 languages (22 Indian languages plus English), while Sarvam-105B's documented chat coverage is 10 Indian languages plus English and accepts native-script, Romanized and code-mixed input. The registry exposes these as separate capability fields and does not imply that Sarvam-105B has been validated in every language.
+
+Official coverage references:
+- https://docs.sarvam.ai/api/getting-started/supported-languages
+- https://docs.sarvam.ai/api/token-factory/models/sarvam-105b
+
+The language registry is a starting inventory, not a quality benchmark. A language should be marked verified only after a documented test set, evidence checks and fluent-speaker review.
