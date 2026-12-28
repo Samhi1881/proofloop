@@ -64,6 +64,21 @@ def test_evidence_ingest_and_bm25_search(tmp_path, monkeypatch):
         assert search.json()["items"][0]["title"] == "Official sample source"
 
 
+def test_evidence_source_url_requires_http_or_https(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "evidence-url-test.db")
+    with TestClient(main.app) as client:
+        base = {
+            "title": "URL validation source",
+            "text": "This is a sufficiently long evidence passage for URL validation tests.",
+        }
+        rejected = client.post("/api/v1/evidence", json={**base, "source_url": "javascript:alert(1)"})
+        assert rejected.status_code == 422
+        credentials = client.post("/api/v1/evidence", json={**base, "source_url": "https://user:pass@example.org/source"})
+        assert credentials.status_code == 422
+        accepted = client.post("/api/v1/evidence", json={**base, "source_url": "https://example.org/source"})
+        assert accepted.status_code == 201
+
+
 def test_claim_pipeline_with_mocked_model(tmp_path, monkeypatch):
     from app import pipeline_api
     monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "pipeline-test.db")
