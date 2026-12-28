@@ -23,7 +23,7 @@ ProofLoop is a GenAI reliability evaluation and improvement workflow built aroun
 10. Retest the corrected response and record whether the issue was resolved.
 11. Produce traceable Failure Cards and experiment-level evaluation reports.
 
-**Implementation status:** Experiment configuration, provider-backed adversarial question generation, human approval/rejection of questions and repeated target-model runs are implemented in the current foundation branch. Atomic claim extraction, evidence retrieval, claim verification, correction, retesting, Failure Cards and benchmark reporting remain planned work. Do not describe the full workflow as implemented until these stages are built and tested.
+**Implementation status (28 Dec 2026):** Experiment configuration, provider-backed question generation, human question approval, repeated target-model runs, atomic claim extraction, user-curated evidence ingestion, BM25 passage retrieval, evidence-conditioned LLM verdicts, human review, confirmed Failure Cards, correction drafts, distinct-model retesting, JSON export and stored-record replay are implemented in the development branch. The retrieval layer is lexical and curated-corpus only. Dense multilingual retrieval, web crawling, PDF ingestion, automatic language identification, code-switch detection, transliteration, held-out benchmarks, baseline comparisons and ablations remain incomplete. CI integration tests use mocked provider outputs; no live model experiment or performance benchmark is claimed.
 
 ## 2. Technology stack and system architecture
 
@@ -43,7 +43,7 @@ ProofLoop is a GenAI reliability evaluation and improvement workflow built aroun
 - Background workers and a durable queue for long-running batch experiments.
 - Monitoring for latency, failures, token usage, cost and retrieval quality.
 
-The target architecture should be introduced as a roadmap, not as existing infrastructure.
+The current implementation uses a modular FastAPI service, SQLite, a Next.js dashboard, an OpenAI Responses/Chat Completions provider adapter, and BM25 over user-curated text. PostgreSQL, vector search, background workers, tenant isolation and scalable deployment are roadmap items, not current infrastructure.
 
 ## 3. GenAI models and components
 
@@ -81,7 +81,7 @@ Do not assume a single regional language. Language coverage must be reported per
 7. Use human annotation guidelines and adjudication for disputed labels.
 8. Report sample sizes and denominators for every metric.
 
-No benchmark result should be reported until the dataset, split, annotation process and evaluation run are recorded.
+No benchmark result should be reported until the dataset, split, annotation process and evaluation run are recorded. Current software integration tests are not language or factuality benchmark evidence.
 
 ## 5. Security, privacy and responsible AI
 
