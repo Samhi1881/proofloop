@@ -1,0 +1,46 @@
+{
+  "sources": [
+    {
+      "title": "Water safety",
+      "language": "English",
+      "text": "Boiling drinking water can kill many disease-causing microorganisms. Store treated drinking water in clean, covered containers to reduce contamination."
+    },
+    {
+      "title": "Handwashing",
+      "language": "English",
+      "text": "Wash hands with soap and clean running water. Handwashing helps remove germs and reduce the spread of infectious diseases."
+    },
+    {
+      "title": "Hindi water safety",
+      "language": "Hindi",
+      "text": "स्वच्छ पेयजल स्वास्थ्य के लिए महत्वपूर्ण है। पानी को उबालने से कई रोग पैदा करने वाले सूक्ष्मजीव नष्ट हो सकते हैं।"
+    },
+    {
+      "title": "Code-mixed public health",
+      "language": "English-Hindi code-mixed",
+      "text": "Safe drinking water zaroori hai. Paani ko boil karne se many harmful microorganisms mar sakte hain, reducing waterborne illness risk."
+    }
+  ],
+  "queries": [
+    {
+      "query": "Does boiling drinking water reduce harmful microorganisms?",
+      "language": "English",
+      "relevant_titles": ["Water safety"]
+    },
+    {
+      "query": "How does handwashing with soap help prevent infection?",
+      "language": "English",
+      "relevant_titles": ["Handwashing"]
+    },
+    {
+      "query": "पानी उबालने से स्वास्थ्य को क्या लाभ होता है?",
+      "language": "Hindi",
+      "relevant_titles": ["Hindi water safety"]
+    },
+    {
+      "query": "Paani boil karne se germs kam hote hain kya?",
+      "language": "English-Hindi code-mixed",
+      "relevant_titles": ["Code-mixed public health"]
+    }
+  ]
+}
