@@ -65,3 +65,40 @@ def test_workspace_root_queries_never_return_another_workspaces_data(tmp_path):
     except PermissionError:
         pass
     db.close()
+
+
+
+def test_empty_role_allowlist_does_not_grant_default_access(tmp_path):
+    db = sqlite3.connect(tmp_path / "empty-roles.db")
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys = ON")
+    ensure_schema(db)
+    db.executescript("""
+        CREATE TABLE experiments (
+            id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL
+        );
+        CREATE TABLE evidence_sources (id TEXT PRIMARY KEY, title TEXT NOT NULL);
+    """)
+    db.execute(
+        "INSERT INTO users (id,email,email_normalized,created_at,updated_at) VALUES (?,?,?,?,?)",
+        ("u1", "one@example.org", "one@example.org", "now", "now"),
+    )
+    db.execute(
+        "INSERT INTO workspaces (id,name,created_at,updated_at) VALUES (?,?,?,?)",
+        ("w1", "Workspace", "now", "now"),
+    )
+    db.execute(
+        "INSERT INTO workspace_memberships (id,workspace_id,user_id,role,created_at) VALUES (?,?,?,?,?)",
+        ("m1", "w1", "u1", "owner", "now"),
+    )
+    db.execute("INSERT INTO experiments VALUES ('exp-1','Private','now')")
+    db.execute("INSERT INTO evidence_sources VALUES ('src-1','Source')")
+    db.commit()
+    migrate_workspace_ownership(db, "w1")
+
+    try:
+        get_workspace_experiment(db, "u1", "w1", "exp-1", allowed_roles=[])
+        assert False, "An empty allowlist must never fall back to all roles."
+    except ValueError:
+        pass
+    db.close()
