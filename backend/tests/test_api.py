@@ -116,3 +116,33 @@ def test_claim_pipeline_with_mocked_model(tmp_path, monkeypatch):
         replay = client.get(f"/api/v1/failure-cards/{failure_id}/replay")
         assert replay.status_code == 200
         assert replay.json()["live_model_rerun"] is False
+
+
+
+def test_claim_extraction_deduplicates_and_caps_model_output(tmp_path, monkeypatch):
+    from app import pipeline_api
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "claim-cap-test.db")
+    monkeypatch.setattr(main, "API_KEY", "test-key")
+    monkeypatch.setattr(main, "DEFAULT_MODEL", "test-model")
+    monkeypatch.delenv("PROOFLOOP_VERIFIER_MODEL", raising=False)
+    generated = [{"claim_text": f"Claim number {index} is a complete factual statement.", "language": "English", "entities": [], "confidence": 0.8} for index in range(12)]
+    generated.append({"claim_text": "Claim number 1 is a complete factual statement.", "language": "English", "entities": [], "confidence": 0.8})
+    async def fake_completion(messages, model, temperature=0.2):
+        return __import__("json").dumps({"claims": generated}), {}
+    monkeypatch.setattr(pipeline_api, "chat_completion", fake_completion)
+    with TestClient(main.app) as client:
+        experiment = client.post("/api/v1/experiments", json={"name": "Claim cap test"}).json()
+        with main.connection() as db:
+            db.execute(
+                "INSERT INTO questions (id,experiment_id,question_text,language_profile,challenge_type,difficulty,expected_answer,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                ("Q-CAP", experiment["id"], "Give a factual answer.", "English", "factual", "easy", "Evidence-based", "APPROVED", "2026-12-28T00:00:00Z"),
+            )
+            db.execute(
+                "INSERT INTO model_runs (id,experiment_id,question_id,repetition,provider,model,prompt,response,latency_ms,prompt_tokens,completion_tokens,status,error_code,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("RUN-CAP", experiment["id"], "Q-CAP", 1, "mock", "test-model", "question", "A response with many facts.", 1, 1, 1, "SUCCEEDED", None, "2026-12-28T00:00:00Z"),
+            )
+        verified = client.post("/api/v1/model-runs/RUN-CAP/verify")
+        assert verified.status_code == 201
+        assert verified.json()["claim_count"] == 8
+        assert len({item["claim_text"] for item in verified.json()["claims"]}) == 8
+        assert all(item["verdict"] == "INSUFFICIENT_EVIDENCE" for item in verified.json()["claims"])
