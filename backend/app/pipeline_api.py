@@ -128,7 +128,7 @@ def evidence_list():
 def evidence_search(q: str, limit: int = 5):
     if len(q.strip()) < 2 or limit < 1 or limit > 20: raise HTTPException(status_code=422, detail="Query must have 2+ characters; limit 1–20.")
     with connection() as db: items = reliability.retrieve_bm25(db, q, limit)
-    return {"items": items, "count": len(items), "retriever": "BM25", "limitation": "Lexical retrieval over curated passages; semantic multilingual retrieval is not implemented."}
+    return {"items": items, "count": len(items), "retriever": "BM25 + character trigrams", "limitation": "Character overlap can tolerate some same-script spelling variation; this is not semantic retrieval, transliteration, or cross-script multilingual retrieval."}
 
 @router.post("/model-runs/{run_id}/verify", status_code=201)
 async def verify_run(run_id: str):
