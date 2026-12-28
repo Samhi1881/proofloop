@@ -159,7 +159,7 @@ async def chat_completion(messages: list[dict], model: str, temperature: float =
         data = response.json()
     except ValueError:
         raise HTTPException(status_code=502, detail="Model provider returned a non-JSON response.")
-    if API_MODE == "responses":
+    if selected_mode == "responses":
         generated = data.get("output_text")
         if not isinstance(generated, str) or not generated.strip():
             fragments = []
