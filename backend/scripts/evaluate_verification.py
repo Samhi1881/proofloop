@@ -1,0 +1,87 @@
+"""Score saved verifier predictions against human-adjudicated claim/evidence labels.
+
+This evaluates labelled predictions; it does not call a model or establish
+verification quality beyond the supplied dataset.
+"""
+import argparse
+import json
+from pathlib import Path
+
+LABELS = ("SUPPORTED", "CONTRADICTED", "INSUFFICIENT_EVIDENCE")
+
+
+def load_cases(path):
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    cases = payload.get("cases") if isinstance(payload, dict) else None
+    if not isinstance(cases, list) or not cases:
+        raise ValueError("Dataset must contain a non-empty cases array.")
+    for index, case in enumerate(cases):
+        if not isinstance(case, dict):
+            raise ValueError(f"Case {index} must be an object.")
+        for field in ("claim", "evidence", "gold_verdict", "predicted_verdict"):
+            if not isinstance(case.get(field), str) or not case[field].strip():
+                raise ValueError(f"Case {index} needs non-empty {field}.")
+        if case["gold_verdict"] not in LABELS:
+            raise ValueError(f"Case {index} has invalid gold_verdict.")
+        if case["predicted_verdict"] not in LABELS:
+            raise ValueError(f"Case {index} has invalid predicted_verdict.")
+        if not isinstance(case.get("evidence_cited", False), bool):
+            raise ValueError(f"Case {index} evidence_cited must be boolean.")
+    return cases
+
+
+def score(cases):
+    matrix = {gold: {pred: 0 for pred in LABELS} for gold in LABELS}
+    for case in cases:
+        matrix[case["gold_verdict"]][case["predicted_verdict"]] += 1
+    per_class = {}
+    f1_values = []
+    for label in LABELS:
+        tp = matrix[label][label]
+        fp = sum(matrix[other][label] for other in LABELS if other != label)
+        fn = sum(matrix[label][other] for other in LABELS if other != label)
+        precision = tp / (tp + fp) if tp + fp else 0.0
+        recall = tp / (tp + fn) if tp + fn else 0.0
+        f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+        per_class[label] = {
+            "support": sum(matrix[label].values()),
+            "precision": round(precision, 4),
+            "recall": round(recall, 4),
+            "f1": round(f1, 4)
+        }
+        f1_values.append(f1)
+    total = len(cases)
+    accuracy = sum(matrix[label][label] for label in LABELS) / total
+    cited = sum(1 for case in cases if case.get("evidence_cited", False))
+    return {
+        "case_count": total,
+        "accuracy": round(accuracy, 4),
+        "macro_f1": round(sum(f1_values) / len(f1_values), 4),
+        "evidence_citation_rate": round(cited / total, 4),
+        "confusion_matrix_gold_rows_predicted_columns": matrix,
+        "per_class": per_class
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("dataset", type=Path)
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    try:
+        cases = load_cases(args.dataset)
+    except (ValueError, json.JSONDecodeError) as error:
+        parser.error(str(error))
+    result = {
+        "benchmark_type": "human-labelled verifier prediction evaluation",
+        "metrics": score(cases)
+    }
+    rendered = json.dumps(result, ensure_ascii=False, indent=2)
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(rendered + "\n", encoding="utf-8")
+    print(rendered)
+
+
+if __name__ == "__main__":
+    main()
