@@ -12,7 +12,7 @@ import httpx
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from . import reliability
 from .language_registry import get_registry
 
@@ -65,10 +65,35 @@ class MatrixCreate(BaseModel):
 
 
 class VariantReview(BaseModel):
-    decision: str
+    decision: str = Field(pattern="^(APPROVED|REJECTED|UNCLEAR|WRONG_TRANSLATION)$")
     reviewer_id: str = Field(min_length=2, max_length=120)
-    reviewer_notes: str = Field(default="", max_length=2000)
+    reviewer_notes: str = Field(min_length=12, max_length=2000)
     corrected_text: str | None = Field(default=None, max_length=4000)
+
+    @field_validator("reviewer_id")
+    @classmethod
+    def validate_reviewer_id(cls, value):
+        cleaned = value.strip()
+        if cleaned.casefold() in {"reviewer", "language-reviewer", "anonymous", "student-review"}:
+            raise ValueError("Use a distinct reviewer label or handle.")
+        return cleaned
+
+    @field_validator("reviewer_notes")
+    @classmethod
+    def validate_reviewer_notes(cls, value):
+        cleaned = value.strip()
+        if len(cleaned) < 12:
+            raise ValueError("Provide a meaningful language-review rationale of at least 12 characters.")
+        return cleaned
+
+    @field_validator("corrected_text")
+    @classmethod
+    def validate_corrected_text(cls, value):
+        if value is not None:
+            value = value.strip()
+            if not value:
+                raise ValueError("Corrected text cannot be blank.")
+        return value
 
 
 @contextmanager
