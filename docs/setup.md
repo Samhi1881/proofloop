@@ -62,3 +62,23 @@ Copy `backend/.env.example` to `backend/.env` and configure `OPENAI_API_KEY`, `O
 - `POST /api/v1/failure-cards/{failure_id}/correct` — draft correction.
 - `POST /api/v1/corrections/{correction_id}/retest` — independently evaluate correction.
 - `GET /api/v1/experiments/{experiment_id}/evaluation` — descriptive metrics from human-adjudicated claims; not a held-out benchmark.
+
+## Docker Compose
+
+Create `backend/.env` from `backend/.env.example` and configure your provider credentials before running Compose. Then, from the repository root:
+
+```bash
+docker compose up --build
+```
+
+The API stores SQLite data in the named Docker volume. The provider environment file is mounted into the API container only.
+
+## Stored Failure Card replay
+
+From the backend directory, with the same database file configured:
+
+```bash
+python -m app.replay FC-<failure-id>
+```
+
+This prints stored records and explicitly does not call a model. For a live rerun, create a new experiment/run rather than treating stored replay as reproduction of a stochastic model call.
