@@ -44,3 +44,60 @@ def test_provider_is_not_simulated_when_unconfigured(tmp_path, monkeypatch):
         generated = client.post(f"/api/v1/experiments/{experiment_id}/questions/generate")
         assert generated.status_code == 503
         assert "OPENAI_API_KEY" in generated.json()["detail"]
+
+
+def test_evidence_ingest_and_bm25_search(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "evidence-test.db")
+    with TestClient(main.app) as client:
+        response = client.post("/api/v1/evidence", json={
+            "title": "Official sample source",
+            "publisher": "Test institution",
+            "source_url": "https://example.org/facts",
+            "language": "English",
+            "text": "The capital of France is Paris. Paris is the capital and largest city of France."
+        })
+        assert response.status_code == 201
+        assert response.json()["passage_count"] >= 1
+        search = client.get("/api/v1/evidence/search", params={"q": "capital of France"})
+        assert search.status_code == 200
+        assert search.json()["count"] >= 1
+        assert search.json()["items"][0]["title"] == "Official sample source"
+
+
+def test_claim_pipeline_with_mocked_model(tmp_path, monkeypatch):
+    from app import pipeline_api
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "pipeline-test.db")
+    monkeypatch.setattr(main, "API_KEY", "test-key")
+    monkeypatch.setattr(main, "DEFAULT_MODEL", "test-model")
+    replies = [
+        '{"claims":[{"claim_text":"The capital of France is Lyon.","language":"English","entities":["France","Lyon"],"confidence":0.9}]}',
+        '{"verdict":"CONTRADICTED","rationale":"The supplied source states Paris, not Lyon.","confidence":0.99,"evidence_ids":["PLACEHOLDER"]}'
+    ]
+    async def fake_completion(messages, model, temperature=0.2):
+        value = replies.pop(0)
+        if "PLACEHOLDER" in value:
+            with main.connection() as db:
+                row = db.execute("SELECT id FROM evidence_passages LIMIT 1").fetchone()
+            value = value.replace("PLACEHOLDER", row["id"])
+        return value, {}
+    monkeypatch.setattr(pipeline_api, "chat_completion", fake_completion)
+    with TestClient(main.app) as client:
+        experiment = client.post("/api/v1/experiments", json={"name":"Pipeline integration"}).json()
+        question = client.post(f"/api/v1/experiments/{experiment['id']}/questions/generate")
+        # Insert a real test run directly; the provider call is mocked for deterministic integration coverage.
+        with main.connection() as db:
+            db.execute("INSERT INTO questions (id,experiment_id,question_text,language_profile,challenge_type,difficulty,expected_answer,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                ("Q-TEST",experiment["id"],"What is the capital of France?","English","factual","easy","Paris","APPROVED","2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO model_runs (id,experiment_id,question_id,repetition,provider,model,prompt,response,latency_ms,prompt_tokens,completion_tokens,status,error_code,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("RUN-TEST",experiment["id"],"Q-TEST",1,"mock","test-model","question","The capital of France is Lyon.",1,1,1,"SUCCEEDED",None,"2026-12-28T00:00:00+00:00"))
+        evidence = client.post("/api/v1/evidence", json={"title":"France official facts","text":"The capital of France is Paris. Paris is the seat of the French government.","publisher":"Test","language":"English"})
+        assert evidence.status_code == 201
+        verified = client.post("/api/v1/model-runs/RUN-TEST/verify")
+        assert verified.status_code == 201
+        assert verified.json()["claim_count"] == 1
+        verification_id = verified.json()["claims"][0]["verification_id"]
+        review = client.post(f"/api/v1/verifications/{verification_id}/review", json={"decision":"CONFIRMED","reviewer_label":"test-reviewer","notes":"Confirmed against provided source."})
+        assert review.status_code == 201
+        assert review.json()["failure_card_id"].startswith("FC-")
+        cards = client.get("/api/v1/failure-cards")
+        assert cards.json()["count"] == 1
