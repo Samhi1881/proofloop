@@ -34,3 +34,12 @@ jobs:
           node-version: "22"
       - run: npm install
       - run: npm run build
+
+  container-builds:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build backend image
+        run: docker build -t proofloop-api:ci ./backend
+      - name: Build frontend image
+        run: docker build -t proofloop-web:ci ./frontend
