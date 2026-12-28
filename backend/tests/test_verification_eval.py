@@ -54,3 +54,44 @@ def test_verification_metrics_handle_all_abstentions():
     result = score(cases)
     assert result["decision_coverage"] == 0.0
     assert result["selective_accuracy"] is None
+
+
+
+def test_human_benchmark_mode_requires_adjudication_provenance(tmp_path):
+    path = tmp_path / "human.json"
+    base = {
+        "claim": "Claim A",
+        "evidence": "Evidence A",
+        "gold_verdict": "SUPPORTED",
+        "predicted_verdict": "SUPPORTED",
+        "evidence_cited": True,
+        "annotation_status": "ADJUDICATED",
+        "source_id": "source-1",
+        "annotator_id": "reviewer-1",
+        "annotated_at": "2026-12-28T10:00:00Z",
+        "adjudication_rationale": "The passage directly supports the claim."
+    }
+    payload = {"dataset": {"name": "pilot", "version": "1.0"}, "cases": [base]}
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    assert len(load_cases(path, require_human_labels=True)) == 1
+
+    payload["cases"][0]["annotation_status"] = "DRAFT"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    try:
+        load_cases(path, require_human_labels=True)
+        assert False, "Expected non-adjudicated case to be rejected"
+    except ValueError as error:
+        assert "ADJUDICATED" in str(error)
+
+
+def test_human_benchmark_mode_requires_dataset_metadata(tmp_path):
+    path = tmp_path / "human.json"
+    path.write_text(json.dumps({"cases": [{
+        "claim": "A", "evidence": "E",
+        "gold_verdict": "SUPPORTED", "predicted_verdict": "SUPPORTED"
+    }]}), encoding="utf-8")
+    try:
+        load_cases(path, require_human_labels=True)
+        assert False, "Expected missing metadata to be rejected"
+    except ValueError as error:
+        assert "metadata" in str(error)
