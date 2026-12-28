@@ -115,14 +115,32 @@ async def verify_run(run_id: str):
     with connection() as db: run = db.execute("SELECT * FROM model_runs WHERE id=? AND status='SUCCEEDED'", (run_id,)).fetchone()
     if run is None: raise HTTPException(status_code=404, detail="Successful model run not found.")
     model = require_provider(os.getenv('PROOFLOOP_VERIFIER_MODEL') or None)
-    prompt = ("Extract atomic independently checkable factual claims. Exclude opinions and instructions. Preserve original language. "
-        "Return JSON {claims:[{claim_text,language,entities,confidence}]}. Do not invent claims. RESPONSE:\n" + run["response"])
-    raw, _ = await chat_completion([{"role":"system","content":"Conservative factual claim extractor. JSON only."},{"role":"user","content":prompt}],model,0.0)
+    prompt = ("Extract at most 8 high-value, atomic, independently verifiable factual claims from the response. "
+        "Prefer central factual assertions that directly answer the question. Exclude explanations, examples, caveats, opinions, headings, citations, repeated claims and sentence fragments. "
+        "Each claim must be a complete standalone proposition with enough context to be checked without the surrounding paragraph. Preserve the claim language. "
+        "Return JSON only: {claims:[{claim_text,language,entities,confidence}]}. Never split one proposition into several fragments and never invent a claim. RESPONSE:\\n" + run["response"])
+    raw, _ = await chat_completion([{"role":"system","content":"You are a conservative claim-selection component. Extract only central factual propositions. Return valid JSON and no more than 8 claims."},{"role":"user","content":prompt}],model,0.0)
     claims = parse_json(raw).get("claims")
-    if not isinstance(claims,list) or len(claims)>100: raise HTTPException(status_code=502,detail="Invalid claims array.")
-    results=[]
+    if not isinstance(claims,list): raise HTTPException(status_code=502,detail="Invalid claims array.")
+    # Defend the API against verbose or repetitive model output.
+    unique_claims=[]
+    seen_claims=set()
     for entry in claims:
-        if not isinstance(entry,dict) or not isinstance(entry.get("claim_text"),str): continue
+        if not isinstance(entry,dict) or not isinstance(entry.get("claim_text"),str):
+            continue
+        claim_text=" ".join(entry["claim_text"].split()).strip(" -*•\\t")
+        normalized=re.sub(r"[^\\w]+"," ",claim_text.casefold(),flags=re.UNICODE).strip()
+        if len(claim_text)<12 or not normalized or normalized in seen_claims:
+            continue
+        seen_claims.add(normalized)
+        entry=dict(entry)
+        entry["claim_text"]=claim_text
+        unique_claims.append(entry)
+        if len(unique_claims)>=8:
+            break
+    results=[]
+    for entry in unique_claims:
+       if not isinstance(entry,dict) or not isinstance(entry.get("claim_text"),str): continue
         claim_text=entry["claim_text"].strip()
         if len(claim_text)<5: continue
         claim_id="CLM-"+uuid4().hex[:10].upper()
