@@ -129,7 +129,7 @@ async def verify_run(run_id: str):
         if not isinstance(entry,dict) or not isinstance(entry.get("claim_text"),str):
             continue
         claim_text=" ".join(entry["claim_text"].split()).strip(" -*•\\t")
-        normalized=re.sub(r"[^\\w]+"," ",claim_text.casefold(),flags=re.UNICODE).strip()
+        normalized=" ".join(re.findall(r"\w+",claim_text.casefold(),flags=re.UNICODE))
         if len(claim_text)<12 or not normalized or normalized in seen_claims:
             continue
         seen_claims.add(normalized)
