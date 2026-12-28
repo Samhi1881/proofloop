@@ -28,28 +28,60 @@ uvicorn app.main:app --reload --port 8000
 Health check: http://localhost:8000/health
 API docs: http://localhost:8000/docs
 
-## Provider credentials
+## Configure Sarvam-105B (first target model)
 
-Copy `backend/.env.example` to `backend/.env` and configure `OPENAI_API_KEY`, `OPENAI_MODEL`, and optionally `OPENAI_BASE_URL`. The backend supports the OpenAI Responses API (default) and a Chat Completions compatibility mode. Set `OPENAI_API_MODE=responses` for OpenAI or `OPENAI_API_MODE=chat_completions` for providers that implement the compatible endpoint. OpenAI recommends trying Responses for new integrations; model parameter support can vary, so the Responses adapter omits optional sampling parameters. Keep secrets on the backend and never commit `.env` files. The UI can generate five adversarial questions, approve/reject them, and run approved questions against the configured target model. Provider calls require a valid key and model identifier; missing configuration is reported rather than simulated.
+1. Create an API subscription key in the [Sarvam dashboard](https://dashboard.sarvam.ai/).
+2. Copy `.env.example` to `.env` inside the `backend/` directory.
+3. Set the following values in `backend/.env`:
 
-## Evidence-grounded review workflow
+```dotenv
+OPENAI_API_KEY=YOUR_SARVAM_API_KEY
+OPENAI_BASE_URL=https://api.sarvam.ai/v2
+OPENAI_API_MODE=chat_completions
+OPENAI_MODEL=sarvam-105b
+```
 
-1. Start the backend and configure the model provider in `backend/.env`.
-2. Create an experiment in the dashboard.
-3. Generate questions, edit/approve the questions, and execute approved runs.
-4. Add authorised reference text in the Evidence Library. Store source title, publisher, URL, language and licence metadata. The current retriever indexes text pasted into this library; it does not crawl arbitrary URLs.
-5. For a successful model run, call `POST /api/v1/model-runs/{run_id}/verify`. The pipeline extracts atomic claims, retrieves matching passages with BM25 and asks the configured verifier model for an evidence-constrained verdict.
-6. Review each verdict. A Failure Card is created only when a reviewer selects CONFIRMED for a CONTRADICTED claim.
-7. Draft a correction from the Failure Card, inspect it, then independently retest it using `POST /api/v1/corrections/{correction_id}/retest`.
-8. Inspect experiment records and Failure Cards in the dashboard or API.
+The variable name `OPENAI_API_KEY` is retained for compatibility with the existing OpenAI-compatible adapter; the value is your Sarvam subscription key. Sarvam's Chat Completions API accepts Bearer authentication. The adapter sends requests to `https://api.sarvam.ai/v2/chat/completions`, using model ID `sarvam-105b`.
+
+Use V2 for new integrations. Do not use the legacy `/v1/chat/completions` path. The adapter constructs the endpoint from the configured base URL, so do not append `/chat/completions` to `OPENAI_BASE_URL`.
+
+Official references:
+- [Sarvam Chat Completions](https://docs.sarvam.ai/api/token-factory/chat-completions)
+- [Sarvam authentication](https://docs.sarvam.ai/api-reference/authentication)
+- [Sarvam-105B model](https://docs.sarvam.ai/api/token-factory/models/sarvam-105b)
+
+Keep the key in `backend/.env`. Never paste it into the frontend, source code, screenshots, issues or chat. Do not commit the `.env` file.
+
+## Configure OpenAI instead
+
+For OpenAI, use:
+
+```dotenv
+OPENAI_API_KEY=YOUR_OPENAI_API_KEY
+OPENAI_BASE_URL=https://api.openai.com/v1
+OPENAI_API_MODE=responses
+OPENAI_MODEL=YOUR_MODEL_ID
+```
+
+## End-to-end workflow
+
+1. Configure provider credentials in `backend/.env`.
+2. Start the backend and confirm http://localhost:8000/health returns `{"status":"ok"}`.
+3. Open the dashboard at http://localhost:3000 and create an experiment.
+4. Generate questions, edit/approve them, and execute approved runs.
+5. Add authorised reference text in the Evidence Library. Store source title, publisher, URL, language and licence metadata. The current retriever indexes text pasted into this library; it does not crawl arbitrary URLs.
+6. For a successful model run, call `POST /api/v1/model-runs/{run_id}/verify`. The pipeline extracts atomic claims, retrieves matching passages with BM25 and asks the configured verifier model for an evidence-constrained verdict.
+7. Review each verdict. A Failure Card is created only when a reviewer selects CONFIRMED for a CONTRADICTED claim.
+8. Draft a correction from the Failure Card, inspect it, then independently retest it using `POST /api/v1/corrections/{correction_id}/retest`.
+9. Inspect experiment records and Failure Cards in the dashboard or API.
 
 ### Important current limitations
 
-- Retrieval is BM25 over curated, user-provided passages. Dense multilingual embeddings, cross-encoder reranking, web crawling, PDF ingestion and adaptive retrieval are not implemented yet.
+- The current target adapter is OpenAI-compatible Chat Completions / Responses. Sarvam works through its documented OpenAI-compatible Chat Completions endpoint.
+- Retrieval is BM25 over curated, user-provided passages. Dense multilingual embeddings, cross-encoder reranking, web crawling and PDF ingestion are not implemented yet.
 - The verifier is an LLM-assisted assessment conditioned on retrieved evidence. It is not an independently validated NLI model, and human review remains necessary.
-- Set `PROOFLOOP_VERIFIER_MODEL` to a model identifier different from the target model. Claim verification can run with the default model but is explicitly labelled as same-model when applicable; independent retesting refuses to proceed unless a distinct evaluator model is configured or explicitly supplied.
-- The current API is intended for local research use. It does not yet provide user authentication, multi-tenant isolation, production rate limiting or a production secrets manager. Do not expose it publicly with sensitive data.
-- Language profiles are labels, not proof of language identification or measured multilingual performance. Report a language as evaluated only after a documented human-reviewed test set exists.
+- The current UI and experiment schema use a language-profile label; they do not prove language identification or measured multilingual performance. Report a language as evaluated only after a documented human-reviewed test set exists.
+- The local API is for research use. It does not yet provide user authentication, multi-tenant isolation, production rate limiting or a production secrets manager. Do not expose it publicly with sensitive data.
 
 ## Useful API routes
 
@@ -82,8 +114,3 @@ python -m app.replay FC-<failure-id>
 ```
 
 This prints stored records and explicitly does not call a model. For a live rerun, create a new experiment/run rather than treating stored replay as reproduction of a stochastic model call.
-
-
-Provider API references:
-- OpenAI recommends the Responses API for new integrations: https://developers.openai.com/api/reference/chat-completions/overview
-- Responses API and Chat Completions compatibility should be selected explicitly for the provider being used.
