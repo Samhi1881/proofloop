@@ -10,11 +10,14 @@ This package defines the dataset contract and reproducible evaluation tools. It 
 - `comparison_schema.json`: shared paired comparison record.
 - `compare_systems.py`: paired multi-system metrics, language breakdowns and bootstrap accuracy differences.
 - `baseline_reproduction_matrix.md`: method requirements and honest reproduction status.
+- `run_selfcheckgpt.py`: optional adapter for the official SelfCheckGPT package (NLI, BERTScore or n-gram).
+- `evaluate_binary_scores.py`: AUROC, average precision and validation-threshold binary metrics.
+- `SELFCheckGPT_GUIDE.md`: setup, input format and reproduction caveats.
 - `sample_unlabelled.jsonl`: synthetic format example; excluded from evaluation.
 
 ## External comparison targets
 
-The planned external comparison includes SelfCheckGPT, FActScore, SAFE, ARES and RAGAS. These methods address different tasks. The reproduction matrix documents the inputs and implementation requirements. They are **not yet integrated or benchmarked**; do not describe them as completed reproductions.
+The planned external comparison includes SelfCheckGPT, FActScore, SAFE, ARES and RAGAS. SelfCheckGPT now has an optional adapter using its official package and a separate binary anomaly-score evaluator. Its scores are not four-way evidence verdicts. These methods address different tasks. The reproduction matrix documents the inputs and implementation requirements. They are **not yet integrated or benchmarked**; do not describe them as completed reproductions.
 
 ## Paired comparison input
 
