@@ -1,14 +1,15 @@
 schema_version: 1
 updated_at: "2026-12-27"
 status_note: >
-  Registry is a planning and implementation tracker, not evidence that a baseline
-  has been run. Mark an item reproduced only after code, dataset, configuration,
-  and output artifacts are recorded.
+  Registry tracks implementation state, not benchmark evidence. BM25 lexical
+  passage retrieval is implemented as a transparent baseline, but no judged
+  retrieval benchmark has been run. Mark a method reproduced only after code,
+  dataset, configuration, and output artifacts are recorded.
 baselines:
   - id: bm25_claim_match
     family: retrieval
     method: BM25 lexical retrieval followed by explicit claim-evidence matching
-    status: planned
+    status: implemented_baseline_not_benchmarked
     reproduction_claim: false
   - id: multilingual_dense
     family: retrieval
