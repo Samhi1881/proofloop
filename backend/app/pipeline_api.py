@@ -6,7 +6,8 @@ import time
 from datetime import datetime, timezone
 from uuid import uuid4
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+from urllib.parse import urlsplit
 from . import reliability
 from .main import connection, chat_completion, require_provider, API_KEY, BASE_URL, API_MODE
 
@@ -33,6 +34,24 @@ class EvidenceCreate(BaseModel):
     language: str = Field(default="unknown", max_length=80)
     source_type: str = Field(default="user_provided", max_length=40)
     licence: str = Field(default="unspecified", max_length=120)
+
+    @field_validator("source_url")
+    @classmethod
+    def validate_source_url(cls, value):
+        value = value.strip()
+        if not value:
+            return value
+        try:
+            parsed = urlsplit(value)
+            valid_host = bool(parsed.hostname)
+            valid_scheme = parsed.scheme.lower() in {"http", "https"}
+            no_embedded_credentials = parsed.username is None and parsed.password is None
+        except ValueError:
+            raise ValueError("Source URL must be a valid HTTP or HTTPS URL.")
+        if not (valid_host and valid_scheme and no_embedded_credentials):
+            raise ValueError("Source URL must be a valid HTTP or HTTPS URL without embedded credentials.")
+        return value
+
 class ReviewCreate(BaseModel):
     decision: str = Field(pattern="^(CONFIRMED|OVERTURNED|UNCLEAR|INSUFFICIENT_EVIDENCE)$")
     reviewer_label: str = Field(default="reviewer", max_length=80)
