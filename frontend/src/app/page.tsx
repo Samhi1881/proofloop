@@ -90,8 +90,13 @@ export default function Home() {
         })).filter((item: any) => item.verification_id));
         const evaluationGroups = await Promise.all(items.map((item: {id:string}) => fetch(`http://localhost:8000/api/v1/experiments/${item.id}/evaluation`).then(r => r.ok ? r.json() : null).catch(() => null)));
         setEvaluations(evaluationGroups.filter(Boolean));
-        const agreementResponse = await fetch('http://localhost:8000/api/v1/evaluations/annotation-agreement');
-        if (agreementResponse.ok) setAnnotationAgreement(await agreementResponse.json());
+        try {
+          const agreementResponse = await fetch('http://localhost:8000/api/v1/evaluations/annotation-agreement');
+          if (agreementResponse.ok) setAnnotationAgreement(await agreementResponse.json());
+          else setAnnotationAgreement(null);
+        } catch {
+          setAnnotationAgreement(null);
+        }
       })
       .catch(() => setApiOnline(false));
     fetch('http://localhost:8000/api/v1/failure-cards').then(r => r.json()).then(d => setFailureCards(d.items ?? [])).catch(() => {});
