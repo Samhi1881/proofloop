@@ -44,6 +44,8 @@ def load_cases(path, require_human_labels=False):
 
 
 def _score_core(cases):
+    if not cases:
+        raise ValueError("Cannot score an empty case group.")
     matrix = {gold: {pred: 0 for pred in LABELS} for gold in LABELS}
     for case in cases:
         matrix[case["gold_verdict"]][case["predicted_verdict"]] += 1
@@ -68,6 +70,7 @@ def _score_core(cases):
     cited = sum(1 for case in cases if case.get("evidence_cited", False))
     decisive = [case for case in cases if case["predicted_verdict"] != "INSUFFICIENT_EVIDENCE"]
     selective_correct = sum(1 for case in decisive if case["gold_verdict"] == case["predicted_verdict"])
+    insufficient_gold_count = sum(1 for case in cases if case["gold_verdict"] == "INSUFFICIENT_EVIDENCE")
     false_definitive = sum(1 for case in cases
         if case["gold_verdict"] == "INSUFFICIENT_EVIDENCE"
         and case["predicted_verdict"] != "INSUFFICIENT_EVIDENCE")
@@ -77,8 +80,10 @@ def _score_core(cases):
         "macro_f1": round(sum(f1_values) / len(f1_values), 4),
         "evidence_citation_rate": round(cited / total, 4),
         "decision_coverage": round(len(decisive) / total, 4),
+        "abstention_rate": round((total - len(decisive)) / total, 4),
         "selective_accuracy": round(selective_correct / len(decisive), 4) if decisive else None,
-        "false_definitive_rate_on_insufficient_evidence": round(false_definitive / total, 4),
+        "false_definitive_rate_on_insufficient_evidence": round(false_definitive / insufficient_gold_count, 4) if insufficient_gold_count else None,
+        "insufficient_evidence_gold_support": insufficient_gold_count,
         "confusion_matrix_gold_rows_predicted_columns": matrix,
         "per_class": per_class
     }
@@ -119,7 +124,7 @@ def main():
     rendered = json.dumps(result, ensure_ascii=False, indent=2)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(rendered + "\n", encoding="utf-8")
+        args.output.write_text(rendered + "\\n", encoding="utf-8")
     print(rendered)
 
 
