@@ -64,6 +64,18 @@ def test_evidence_ingest_and_bm25_search(tmp_path, monkeypatch):
         assert search.json()["items"][0]["title"] == "Official sample source"
 
 
+def test_evidence_chunker_respects_paragraph_boundaries():
+    from app.reliability import split_passages
+
+    text = ("First paragraph has a complete sentence. Second sentence stays nearby.\\n\\n"
+            "Second paragraph starts independently and should not be merged backward.")
+    passages = split_passages(text)
+    assert len(passages) == 2
+    assert passages[0].startswith("First paragraph")
+    assert passages[0].endswith("nearby.")
+    assert passages[1].startswith("Second paragraph")
+
+
 def test_long_evidence_sentences_are_chunked_with_overlap():
     from app.reliability import split_passages
 
