@@ -4,6 +4,7 @@ import re
 import sqlite3
 import time
 from contextlib import contextmanager
+from urllib.parse import urlsplit
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -39,14 +40,35 @@ def configured_cors_origins(value: str | None = None) -> list[str]:
         "PROOFLOOP_CORS_ORIGINS",
         "http://localhost:3000,http://127.0.0.1:3000",
     )
-    origins = [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
+    origins = [origin.strip() for origin in raw.split(",") if origin.strip()]
     if not origins:
         raise RuntimeError("PROOFLOOP_CORS_ORIGINS must contain at least one explicit origin.")
     if "*" in origins:
         raise RuntimeError("Wildcard CORS origins are not allowed while credentials are enabled.")
-    if any(not re.match(r"^https?://[^/]+$", origin, flags=re.IGNORECASE) for origin in origins):
-        raise RuntimeError("Each CORS origin must be an explicit HTTP or HTTPS origin without a path.")
-    return list(dict.fromkeys(origins))
+
+    normalized = []
+    for origin in origins:
+        try:
+            parsed = urlsplit(origin)
+            valid_port = parsed.port is None or 1 <= parsed.port <= 65535
+        except ValueError:
+            valid_port = False
+            parsed = None
+        if (
+            parsed is None
+            or parsed.scheme.lower() not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path not in {"", "/"}
+            or parsed.query
+            or parsed.fragment
+            or not valid_port
+        ):
+            raise RuntimeError("Each CORS origin must be an explicit HTTP or HTTPS origin without credentials, path, query or fragment.")
+        normalized_origin = f"{parsed.scheme.lower()}://{parsed.netloc}".rstrip("/")
+        normalized.append(normalized_origin)
+    return list(dict.fromkeys(normalized))
 
 
 app.add_middleware(
