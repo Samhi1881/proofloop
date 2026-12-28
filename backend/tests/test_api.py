@@ -578,3 +578,14 @@ def test_adjudicated_dataset_export_includes_valid_third_reviewer_decision(tmp_p
         assert metrics.status_code == 200, metrics.text
         assert metrics.json()["sample_size"] == 1
         assert metrics.json()["denominators"]["tp"] == 1
+
+
+def test_security_headers_are_present(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "security-headers-test.db")
+    with TestClient(main.app) as client:
+        response = client.get("/health")
+        assert response.status_code == 200
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert response.headers["x-frame-options"] == "DENY"
+        assert response.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+        assert response.headers["permissions-policy"] == "camera=(), microphone=(), geolocation=()"
