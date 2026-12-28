@@ -10,9 +10,16 @@ from pathlib import Path
 LABELS = ("SUPPORTED", "CONTRADICTED", "INSUFFICIENT_EVIDENCE")
 
 
-def load_cases(path):
+def load_cases(path, require_human_labels=False):
     payload = json.loads(path.read_text(encoding="utf-8"))
     cases = payload.get("cases") if isinstance(payload, dict) else None
+    if require_human_labels:
+        metadata = payload.get("dataset") if isinstance(payload, dict) else None
+        if not isinstance(metadata, dict):
+            raise ValueError("Human benchmark mode requires a dataset metadata object.")
+        for field in ("name", "version"):
+            if not isinstance(metadata.get(field), str) or not metadata[field].strip():
+                raise ValueError(f"Human benchmark metadata needs non-empty {field}.")
     if not isinstance(cases, list) or not cases:
         raise ValueError("Dataset must contain a non-empty cases array.")
     for index, case in enumerate(cases):
@@ -27,6 +34,12 @@ def load_cases(path):
             raise ValueError(f"Case {index} has invalid predicted_verdict.")
         if not isinstance(case.get("evidence_cited", False), bool):
             raise ValueError(f"Case {index} evidence_cited must be boolean.")
+        if require_human_labels:
+            if case.get("annotation_status") != "ADJUDICATED":
+                raise ValueError(f"Case {index} must have annotation_status ADJUDICATED.")
+            for field in ("source_id", "annotator_id", "annotated_at", "adjudication_rationale"):
+                if not isinstance(case.get(field), str) or not case[field].strip():
+                    raise ValueError(f"Case {index} needs non-empty {field} for human benchmark mode.")
     return cases
 
 
@@ -75,13 +88,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--require-human-labels", action="store_true", help="Require dataset provenance and adjudication metadata on every case.")
     args = parser.parse_args()
     try:
-        cases = load_cases(args.dataset)
+        cases = load_cases(args.dataset, require_human_labels=args.require_human_labels)
     except (ValueError, json.JSONDecodeError) as error:
         parser.error(str(error))
     result = {
-        "benchmark_type": "human-labelled verifier prediction evaluation",
+        "benchmark_type": "human-adjudicated verifier evaluation" if args.require_human_labels else "labelled verifier prediction evaluation",
+        "human_label_requirements_enforced": args.require_human_labels,
         "metrics": score(cases)
     }
     rendered = json.dumps(result, ensure_ascii=False, indent=2)
