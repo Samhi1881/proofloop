@@ -74,7 +74,15 @@ export default function Home() {
       .catch(() => setProviderConfigured(false));
   }, []);
 
-  function choosePersona(id: string) {\n    setPersona(id);\n    window.localStorage.setItem('proofloop-persona', id);\n    setShowPersonaPicker(false);\n    const selected = personas.find(item => item.id === id);\n    setActive(selected?.id === 'ravi' ? 'Human review' : selected?.id === 'farah' ? 'Benchmarks' : 'Overview');\n  }\n\n  async function generateQuestions() {
+  function choosePersona(id: string) {
+    setPersona(id);
+    window.localStorage.setItem('proofloop-persona', id);
+    setShowPersonaPicker(false);
+    const selected = personas.find(item => item.id === id);
+    setActive(selected?.id === 'ravi' ? 'Human review' : selected?.id === 'farah' ? 'Benchmarks' : 'Overview');
+  }
+
+  async function generateQuestions() {
     if (!createdExperimentId) return;
     setBusy(true); setNotice('Generating questions with the configured provider…');
     try {
