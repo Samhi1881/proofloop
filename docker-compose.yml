@@ -12,6 +12,7 @@ services:
       PROOFLOOP_CORS_ORIGINS: http://localhost:3000
     volumes:
       - proofloop-data:/data
+    restart: unless-stopped
   web:
     build:
       context: ./frontend
