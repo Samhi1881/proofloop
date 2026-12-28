@@ -95,3 +95,27 @@ def test_human_benchmark_mode_requires_dataset_metadata(tmp_path):
         assert False, "Expected missing metadata to be rejected"
     except ValueError as error:
         assert "metadata" in str(error)
+
+
+
+def test_verification_metrics_are_stratified_by_language_and_evidence_type():
+    cases = [
+        {"claim": "A", "evidence": "E", "gold_verdict": "SUPPORTED", "predicted_verdict": "SUPPORTED", "language": "English", "evidence_type": "official"},
+        {"claim": "B", "evidence": "E", "gold_verdict": "CONTRADICTED", "predicted_verdict": "INSUFFICIENT_EVIDENCE", "language": "English", "evidence_type": "official"},
+        {"claim": "C", "evidence": "E", "gold_verdict": "SUPPORTED", "predicted_verdict": "SUPPORTED", "language": "Hindi", "evidence_type": "community"}
+    ]
+    result = score(cases)
+    by_language = result["stratified_metrics"]["language"]
+    assert by_language["English"]["case_count"] == 2
+    assert by_language["English"]["accuracy"] == 0.5
+    assert by_language["Hindi"]["accuracy"] == 1.0
+    by_evidence = result["stratified_metrics"]["evidence_type"]
+    assert by_evidence["official"]["case_count"] == 2
+    assert by_evidence["community"]["case_count"] == 1
+
+
+def test_missing_stratification_metadata_is_grouped_as_unspecified():
+    cases = [{"claim": "A", "evidence": "E", "gold_verdict": "SUPPORTED", "predicted_verdict": "SUPPORTED"}]
+    result = score(cases)
+    assert result["stratified_metrics"]["language"]["UNSPECIFIED"]["case_count"] == 1
+    assert result["stratified_metrics"]["evidence_type"]["UNSPECIFIED"]["case_count"] == 1
