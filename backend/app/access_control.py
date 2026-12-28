@@ -4,7 +4,12 @@ Authentication is intentionally not enabled by this module. It creates the
 relational foundation only; API routes remain in local-prototype mode until
 an identity provider and complete workspace-scoped authorization are shipped.
 """
+import hashlib
+import hmac
+import secrets
 import sqlite3
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 
 
 WORKSPACE_ROLES = ("owner", "admin", "reviewer", "viewer")
@@ -88,3 +93,107 @@ def ensure_schema(db: sqlite3.Connection):
         SELECT RAISE(ABORT, 'audit events are immutable');
     END;
     """)
+
+
+
+def _utc_now(value=None):
+    current = value or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        raise ValueError("Session timestamps must be timezone-aware.")
+    return current.astimezone(timezone.utc)
+
+
+def _iso(value):
+    return value.isoformat(timespec="microseconds")
+
+
+def _token_hash(token):
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def create_session(db, user_id, *, now=None, idle_ttl=timedelta(minutes=30),
+                   absolute_ttl=timedelta(hours=12)):
+    """Create an opaque session; return raw secrets once for secure cookie delivery."""
+    current = _utc_now(now)
+    if idle_ttl <= timedelta(0) or absolute_ttl <= timedelta(0):
+        raise ValueError("Session lifetimes must be positive.")
+    if idle_ttl > absolute_ttl:
+        raise ValueError("Idle session lifetime cannot exceed absolute lifetime.")
+    user = db.execute(
+        "SELECT id, status FROM users WHERE id = ?", (user_id,)
+    ).fetchone()
+    if user is None or user["status"] != "ACTIVE":
+        raise ValueError("Only active users can receive sessions.")
+
+    session_token = secrets.token_urlsafe(32)
+    csrf_token = secrets.token_urlsafe(32)
+    session_id = str(uuid4())
+    db.execute(
+        """INSERT INTO auth_sessions
+        (id,user_id,token_hash,csrf_token_hash,created_at,last_seen_at,
+         idle_expires_at,absolute_expires_at)
+        VALUES (?,?,?,?,?,?,?,?)""",
+        (session_id, user_id, _token_hash(session_token),
+         _token_hash(csrf_token), _iso(current), _iso(current),
+         _iso(current + idle_ttl), _iso(current + absolute_ttl)),
+    )
+    return {
+        "session_id": session_id,
+        "session_token": session_token,
+        "csrf_token": csrf_token,
+        "idle_expires_at": _iso(current + idle_ttl),
+        "absolute_expires_at": _iso(current + absolute_ttl),
+    }
+
+
+def resolve_session(db, session_token, *, now=None, idle_ttl=timedelta(minutes=30)):
+    """Resolve and slide a valid session; return None for every invalid state."""
+    if not isinstance(session_token, str) or not session_token:
+        return None
+    current = _utc_now(now)
+    row = db.execute(
+        """SELECT s.id AS session_id, s.user_id, s.csrf_token_hash,
+                  s.idle_expires_at, s.absolute_expires_at, s.revoked_at,
+                  u.email, u.display_name, u.status AS user_status
+           FROM auth_sessions s JOIN users u ON u.id = s.user_id
+           WHERE s.token_hash = ?""",
+        (_token_hash(session_token),),
+    ).fetchone()
+    if row is None or row["revoked_at"] is not None or row["user_status"] != "ACTIVE":
+        return None
+    if row["idle_expires_at"] <= _iso(current) or row["absolute_expires_at"] <= _iso(current):
+        return None
+    next_idle_expiry = min(current + idle_ttl, datetime.fromisoformat(row["absolute_expires_at"]))
+    db.execute(
+        "UPDATE auth_sessions SET last_seen_at=?, idle_expires_at=? WHERE id=?",
+        (_iso(current), _iso(next_idle_expiry), row["session_id"]),
+    )
+    return {
+        "session_id": row["session_id"],
+        "user_id": row["user_id"],
+        "email": row["email"],
+        "display_name": row["display_name"],
+        "csrf_token_hash": row["csrf_token_hash"],
+    }
+
+
+def verify_csrf_token(session, supplied_token):
+    """Constant-time comparison against the CSRF token hash held server-side."""
+    if not session or not isinstance(supplied_token, str) or not supplied_token:
+        return False
+    return hmac.compare_digest(
+        session["csrf_token_hash"], _token_hash(supplied_token)
+    )
+
+
+def revoke_session(db, session_token, *, now=None):
+    """Revoke one session without storing or returning its bearer token."""
+    if not isinstance(session_token, str) or not session_token:
+        return False
+    current = _iso(_utc_now(now))
+    cursor = db.execute(
+        """UPDATE auth_sessions SET revoked_at=?
+           WHERE token_hash=? AND revoked_at IS NULL""",
+        (current, _token_hash(session_token)),
+    )
+    return cursor.rowcount == 1
