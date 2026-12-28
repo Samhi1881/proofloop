@@ -37,3 +37,29 @@ def test_external_dataset_rejects_unknown_relevant_title(tmp_path):
         assert False, "Expected invalid relevant title to be rejected"
     except ValueError as error:
         assert "relevant_titles" in str(error)
+
+
+
+def test_cli_reports_metrics_per_language(tmp_path):
+    import subprocess
+    import sys
+
+    path = tmp_path / "mixed.json"
+    path.write_text(json.dumps({
+        "sources": [
+            {"title": "Water", "language": "English", "text": "Boiling drinking water can reduce many harmful microorganisms in water."},
+            {"title": "Hindi water", "language": "Hindi", "text": "स्वच्छ पेयजल स्वास्थ्य के लिए महत्वपूर्ण है। पानी उबालने से रोग पैदा करने वाले सूक्ष्मजीव नष्ट हो सकते हैं।"}
+        ],
+        "queries": [
+            {"query": "Does boiling water reduce microorganisms?", "language": "English", "relevant_titles": ["Water"]},
+            {"query": "स्वच्छ पेयजल और पानी उबालने से क्या लाभ है?", "language": "Hindi", "relevant_titles": ["Hindi water"]}
+        ]
+    }), encoding="utf-8")
+    completed = subprocess.run(
+        [sys.executable, "scripts/evaluate_retrieval_dataset.py", str(path), "--k", "2"],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True, text=True, check=True
+    )
+    result = json.loads(completed.stdout)
+    assert result["per_language"]["English"]["query_count"] == 1
+    assert result["per_language"]["Hindi"]["query_count"] == 1
