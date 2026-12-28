@@ -261,8 +261,13 @@ def test_claim_pipeline_with_mocked_model(tmp_path, monkeypatch):
         verification_id = verified.json()["claims"][0]["verification_id"]
         review = client.post(f"/api/v1/verifications/{verification_id}/review", json={"decision":"CONFIRMED","reviewer_label":"test-reviewer","notes":"Confirmed against provided source."})
         assert review.status_code == 201
-        assert review.json()["failure_card_id"].startswith("FC-")
-        failure_id = review.json()["failure_card_id"]
+        assert review.json()["adjudication_status"] == "AWAITING_SECOND_REVIEW"
+        assert review.json()["failure_card_id"] is None
+        second_review = client.post(f"/api/v1/verifications/{verification_id}/review", json={"decision":"CONFIRMED","reviewer_label":"test-reviewer-2","notes":"Independent review agrees with the contradiction and cited source."})
+        assert second_review.status_code == 201, second_review.text
+        assert second_review.json()["adjudication_status"] == "CONFIRMED"
+        assert second_review.json()["failure_card_id"].startswith("FC-")
+        failure_id = second_review.json()["failure_card_id"]
         corrected = client.post(f"/api/v1/failure-cards/{failure_id}/correct", json={})
         assert corrected.status_code == 201
         correction_id = corrected.json()["correction_id"]
@@ -445,7 +450,7 @@ def test_adjudicated_dataset_export_excludes_ambiguous_or_unreasoned_reviews(tmp
         assert payload["count"] == 0
         assert payload["excluded"]["missing_reviewer_label"] == 1
         assert payload["excluded"]["missing_adjudication_rationale"] == 1
-        assert "OVERTURNED is excluded" in payload["limitations"][0]
+        assert any("OVERTURNED is excluded" in item for item in payload["limitations"])
 
 
 
