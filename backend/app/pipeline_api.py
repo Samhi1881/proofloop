@@ -163,6 +163,22 @@ async def verify_run(run_id: str):
         seen_claims.add(normalized)
         entry=dict(entry)
         entry["claim_text"]=claim_text
+        source_quote=entry.get("source_quote")
+        if isinstance(source_quote,str):
+            source_quote=" ".join(source_quote.split()).strip()
+            source_start=run["response"].find(source_quote) if source_quote else -1
+            if source_start >= 0:
+                entry["source_quote"]=source_quote
+                entry["response_start"]=source_start
+                entry["response_end"]=source_start+len(source_quote)
+            else:
+                entry["source_quote"]=None
+                entry["response_start"]=None
+                entry["response_end"]=None
+        else:
+            entry["source_quote"]=None
+            entry["response_start"]=None
+            entry["response_end"]=None
         unique_claims.append(entry)
         if len(unique_claims)>=8:
             break
@@ -173,10 +189,11 @@ async def verify_run(run_id: str):
             continue
         claim_id="CLM-"+uuid4().hex[:10].upper()
         with connection() as db:
-            db.execute("""INSERT INTO claims (id,run_id,experiment_id,claim_text,language,entities_json,extraction_confidence,created_at)
-                VALUES (?,?,?,?,?,?,?,?)""",(claim_id,run_id,run["experiment_id"],claim_text,str(entry.get("language","unknown"))[:80],
+            db.execute("""INSERT INTO claims (id,run_id,experiment_id,claim_text,language,entities_json,extraction_confidence,response_start,response_end,created_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?)""",(claim_id,run_id,run["experiment_id"],claim_text,str(entry.get("language","unknown"))[:80],
                 json.dumps(entry.get("entities",[]) if isinstance(entry.get("entities",[]),list) else []),
-                entry.get("confidence") if isinstance(entry.get("confidence"),(int,float)) else None,now()))
+                entry.get("confidence") if isinstance(entry.get("confidence"),(int,float)) else None,
+                entry.get("response_start"),entry.get("response_end"),now()))
             evidence=reliability.retrieve_bm25(db,claim_text,5,str(entry.get("language","unknown"))[:80])
         if evidence:
             context="\n\n".join("[EVIDENCE_ID="+x["passage_id"]+"] "+x["title"]+" | "+x["source_url"]+" | "+x["publisher"]+"\n"+x["text"] for x in evidence)
