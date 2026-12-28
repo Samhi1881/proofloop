@@ -30,7 +30,7 @@ API docs: http://localhost:8000/docs
 
 ## Provider credentials
 
-Copy `backend/.env.example` to `backend/.env` and configure `OPENAI_API_KEY`, `OPENAI_MODEL`, and optionally `OPENAI_BASE_URL`. The backend exposes an OpenAI-compatible chat-completions adapter. Keep secrets on the backend and never commit `.env` files. The UI can generate five adversarial questions, approve/reject them, and run approved questions against the configured target model. Provider calls require a valid key and model identifier; missing configuration is reported rather than simulated.
+Copy `backend/.env.example` to `backend/.env` and configure `OPENAI_API_KEY`, `OPENAI_MODEL`, and optionally `OPENAI_BASE_URL`. The backend supports the OpenAI Responses API (default) and a Chat Completions compatibility mode. Set `OPENAI_API_MODE=responses` for OpenAI or `OPENAI_API_MODE=chat_completions` for providers that implement the compatible endpoint. OpenAI recommends trying Responses for new integrations; model parameter support can vary, so the Responses adapter omits optional sampling parameters. Keep secrets on the backend and never commit `.env` files. The UI can generate five adversarial questions, approve/reject them, and run approved questions against the configured target model. Provider calls require a valid key and model identifier; missing configuration is reported rather than simulated.
 
 ## Evidence-grounded review workflow
 
@@ -82,3 +82,8 @@ python -m app.replay FC-<failure-id>
 ```
 
 This prints stored records and explicitly does not call a model. For a live rerun, create a new experiment/run rather than treating stored replay as reproduction of a stochastic model call.
+
+
+Provider API references:
+- OpenAI recommends the Responses API for new integrations: https://developers.openai.com/api/reference/chat-completions/overview
+- Responses API and Chat Completions compatibility should be selected explicitly for the provider being used.
