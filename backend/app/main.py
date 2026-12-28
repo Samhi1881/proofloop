@@ -13,6 +13,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from . import reliability
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
@@ -83,6 +84,7 @@ def initialize_database():
             completion_tokens INTEGER, status TEXT NOT NULL, error_code TEXT,
             created_at TEXT NOT NULL
         )""")
+        reliability.ensure_schema(db)
 
 
 def serialize(row: sqlite3.Row) -> dict:
@@ -290,3 +292,7 @@ def list_runs(experiment_id: str):
             raise HTTPException(status_code=404, detail="Experiment not found")
         rows = db.execute("SELECT * FROM model_runs WHERE experiment_id = ? ORDER BY created_at", (experiment_id,)).fetchall()
     return {"items": [serialize(row) for row in rows], "count": len(rows)}
+
+
+from .pipeline_api import router as reliability_router
+app.include_router(reliability_router)
