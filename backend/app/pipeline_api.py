@@ -234,11 +234,18 @@ async def verify_run(run_id: str):
 @router.get("/experiments/{experiment_id}/claims")
 def claims_for_experiment(experiment_id: str):
     with connection() as db:
-        rows=db.execute("""SELECT c.*,v.id AS verification_id,v.verdict,v.rationale,v.confidence,v.status AS review_status
-            FROM claims c LEFT JOIN verifications v ON v.claim_id=c.id WHERE c.experiment_id=? ORDER BY c.created_at DESC""",(experiment_id,)).fetchall()
+        rows=db.execute("""SELECT c.*,v.id AS verification_id,v.verdict,v.rationale,v.confidence,v.status AS review_status,
+            r.response AS original_response
+            FROM claims c LEFT JOIN verifications v ON v.claim_id=c.id
+            JOIN model_runs r ON r.id=c.run_id
+            WHERE c.experiment_id=? ORDER BY c.created_at DESC""",(experiment_id,)).fetchall()
         items=[]
         for row in rows:
             item=dict(row)
+            start=item.get("response_start")
+            end=item.get("response_end")
+            response=item.get("original_response") or ""
+            item["source_quote"]=response[start:end] if isinstance(start,int) and isinstance(end,int) and 0 <= start < end <= len(response) else None
             evidence=db.execute("""SELECT e.id AS passage_id,e.text,e.source_id,p.rank,p.score,
                 s.title,s.source_url,s.publisher,s.language FROM claim_evidence p
                 JOIN evidence_passages e ON e.id=p.passage_id JOIN evidence_sources s ON s.id=e.source_id
