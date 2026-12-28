@@ -12,7 +12,7 @@ import httpx
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from . import reliability
 from .language_registry import get_registry
 
@@ -94,6 +94,12 @@ class VariantReview(BaseModel):
             if not value:
                 raise ValueError("Corrected text cannot be blank.")
         return value
+
+    @model_validator(mode="after")
+    def require_correction_for_wrong_translation(self):
+        if self.decision == "WRONG_TRANSLATION" and not self.corrected_text:
+            raise ValueError("Corrected text is required when the decision is WRONG_TRANSLATION.")
+        return self
 
 
 @contextmanager
