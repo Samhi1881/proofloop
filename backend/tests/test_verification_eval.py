@@ -33,7 +33,7 @@ def test_verification_dataset_rejects_unknown_label(tmp_path):
         assert "gold_verdict" in str(error)
 
 
-def test_verification_metrics_report_abstention_and_selective_accuracy():
+def test_abstention_metrics_use_correct_denominators():
     cases = [
         {"claim":"A", "evidence":"E", "gold_verdict":"SUPPORTED", "predicted_verdict":"SUPPORTED"},
         {"claim":"B", "evidence":"E", "gold_verdict":"CONTRADICTED", "predicted_verdict":"INSUFFICIENT_EVIDENCE"},
@@ -42,8 +42,10 @@ def test_verification_metrics_report_abstention_and_selective_accuracy():
     ]
     result = score(cases)
     assert result["decision_coverage"] == 0.5
+    assert result["abstention_rate"] == 0.5
     assert result["selective_accuracy"] == 0.5
-    assert result["false_definitive_rate_on_insufficient_evidence"] == 0.25
+    assert result["insufficient_evidence_gold_support"] == 2
+    assert result["false_definitive_rate_on_insufficient_evidence"] == 0.5
 
 
 def test_verification_metrics_handle_all_abstentions():
@@ -53,8 +55,13 @@ def test_verification_metrics_handle_all_abstentions():
     ]
     result = score(cases)
     assert result["decision_coverage"] == 0.0
+    assert result["abstention_rate"] == 1.0
     assert result["selective_accuracy"] is None
 
+
+def test_false_definitive_rate_is_undefined_without_insufficient_gold_cases():
+    cases = [{"claim":"A", "evidence":"E", "gold_verdict":"SUPPORTED", "predicted_verdict":"SUPPORTED"}]
+    assert score(cases)["false_definitive_rate_on_insufficient_evidence"] is None
 
 
 def test_human_benchmark_mode_requires_adjudication_provenance(tmp_path):
@@ -95,7 +102,6 @@ def test_human_benchmark_mode_requires_dataset_metadata(tmp_path):
         assert False, "Expected missing metadata to be rejected"
     except ValueError as error:
         assert "metadata" in str(error)
-
 
 
 def test_verification_metrics_are_stratified_by_language_and_evidence_type():
