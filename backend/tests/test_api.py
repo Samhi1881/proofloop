@@ -494,3 +494,37 @@ def test_human_review_requires_non_generic_reviewer_and_rationale(tmp_path, monk
         assert third.json()["third_party_adjudication"] is True
         fourth = client.post("/api/v1/verifications/VER-PROV/review", json={"decision":"CONFIRMED","reviewer_label":"reviewer-45","notes":"A fourth review should not be accepted."})
         assert fourth.status_code == 409
+
+
+def test_annotation_agreement_api_uses_distinct_double_reviews(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "annotation-agreement-api.db")
+    with TestClient(main.app) as client:
+        with main.connection() as db:
+            db.execute("INSERT INTO experiments VALUES (?,?,?,?,?,?,?,?,?)",
+                ("EXP-AGR", "Agreement test", "English", "test", "model", 1, 1, "COMPLETE", "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO questions VALUES (?,?,?,?,?,?,?,?,?)",
+                ("Q-AGR", "EXP-AGR", "Is this claim supported?", "English", "factual", "easy", "", "APPROVED", "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO model_runs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("RUN-AGR", "EXP-AGR", "Q-AGR", 1, "test", "model", "prompt", "A factual response.", 1, 1, 1, "SUCCEEDED", None, "2026-12-28T00:00:00+00:00"))
+            for suffix, decisions in (("1", ("CONFIRMED", "CONFIRMED")), ("2", ("CONFIRMED", "INSUFFICIENT_EVIDENCE"))):
+                claim_id, verification_id = "CLM-AGR"+suffix, "VER-AGR"+suffix
+                db.execute("INSERT INTO claims (id,run_id,experiment_id,claim_text,language,entities_json,created_at) VALUES (?,?,?,?,?,?,?)",
+                    (claim_id, "RUN-AGR", "EXP-AGR", "A factual claim.", "English", "[]", "2026-12-28T00:00:00+00:00"))
+                db.execute("INSERT INTO verifications VALUES (?,?,?,?,?,?,?,?,?)",
+                    (verification_id, claim_id, "CONTRADICTED", "Machine rationale", 0.8, "[]", "verifier", "REVIEW_DISPUTED", "2026-12-28T00:00:00+00:00"))
+                for index, decision in enumerate(decisions):
+                    db.execute("INSERT INTO human_reviews VALUES (?,?,?,?,?,?)",
+                        ("REV-AGR"+suffix+str(index), verification_id, decision, "reviewer-"+str(index+1), "A sufficiently detailed rationale.", "2026-12-28T00:0"+str(index)+":00+00:00"))
+            db.execute("INSERT INTO claims (id,run_id,experiment_id,claim_text,language,entities_json,created_at) VALUES (?,?,?,?,?,?,?)",
+                ("CLM-AGR3", "RUN-AGR", "EXP-AGR", "A third claim.", "English", "[]", "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO verifications VALUES (?,?,?,?,?,?,?,?,?)",
+                ("VER-AGR3", "CLM-AGR3", "CONTRADICTED", "Machine rationale", 0.8, "[]", "verifier", "AWAITING_SECOND_REVIEW", "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO human_reviews VALUES (?,?,?,?,?,?)",
+                ("REV-AGR30", "VER-AGR3", "CONFIRMED", "reviewer-1", "A sufficiently detailed rationale.", "2026-12-28T00:00:00+00:00"))
+        response = client.get("/api/v1/evaluations/annotation-agreement?experiment_id=EXP-AGR")
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        assert payload["double_annotated_case_count"] == 2
+        assert payload["observed_agreement"] == 0.5
+        assert payload["excluded"]["not_double_reviewed"] == 1
+        assert payload["confusion_matrix_reviewer_1_rows_reviewer_2_columns"]["CONTRADICTED"]["INSUFFICIENT_EVIDENCE"] == 1
