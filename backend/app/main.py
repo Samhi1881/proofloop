@@ -153,7 +153,7 @@ async def add_security_headers(request, call_next):
 class ExperimentCreate(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     language_profile: str = Field(default="English", max_length=120)
-    target_provider: str = Field(default="openai-compatible", max_length=80)
+    target_provider: str = Field(default="auto", max_length=80)
     target_model: str = Field(default="", max_length=160)
     question_count: int = Field(default=5, ge=5, le=100)
     repetitions: int = Field(default=3, ge=1, le=10)
@@ -271,6 +271,11 @@ def serialize(row: sqlite3.Row) -> dict:
     return dict(row)
 
 
+def provider_name() -> str:
+    """Return the configured provider family for persisted run metadata."""
+    return "sarvam" if IS_SARVAM else "openai-compatible"
+
+
 def require_provider(model: str | None = None):
     if not API_KEY:
         raise HTTPException(status_code=503, detail="Provider is not configured. Set SARVAM_API_KEY or OPENAI_API_KEY in the root or backend .env file.")
@@ -366,9 +371,9 @@ def create_experiment(payload: ExperimentCreate):
         db.execute("""INSERT INTO experiments
             (id, name, language_profile, target_provider, target_model, question_count, repetitions, status, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (experiment_id, payload.name, payload.language_profile, payload.target_provider,
-             payload.target_model, payload.question_count, payload.repetitions, "CONFIGURED", created_at))
-    return {"id": experiment_id, **payload.model_dump(), "status": "CONFIGURED", "created_at": created_at, "run_count": 0, "questions": [], "runs": []}
+            (experiment_id, payload.name, payload.language_profile, provider_name() if payload.target_provider == "auto" else payload.target_provider,
+             payload.target_model or DEFAULT_MODEL, payload.question_count, payload.repetitions, "CONFIGURED", created_at))
+    return {"id": experiment_id, **payload.model_dump(), "target_provider": provider_name() if payload.target_provider == "auto" else payload.target_provider, "target_model": payload.target_model or DEFAULT_MODEL, "status": "CONFIGURED", "created_at": created_at, "run_count": 0, "questions": [], "runs": []}
 
 
 @app.get("/api/v1/experiments/{experiment_id}")
@@ -537,7 +542,7 @@ async def generate_questions(experiment_id: str):
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 tuple(record.values()))
             created.append(record)
-    return {"items": created, "count": len(created), "provider": "openai-compatible", "model": model}
+    return {"items": created, "count": len(created), "provider": provider_name(), "model": model}
 
 
 @app.patch("/api/v1/experiments/{experiment_id}/questions/{question_id}")
@@ -580,7 +585,7 @@ async def run_experiment(experiment_id: str, payload: RunRequest):
             run_id = f"RUN-{uuid4().hex[:10].upper()}"
             record = {
                 "id": run_id, "experiment_id": experiment_id, "question_id": question["id"],
-                "repetition": repetition, "provider": "openai-compatible", "model": model,
+                "repetition": repetition, "provider": provider_name(), "model": model,
                 "prompt": prompt, "response": answer, "latency_ms": latency,
                 "prompt_tokens": usage.get("prompt_tokens"), "completion_tokens": usage.get("completion_tokens"),
                 "status": status, "error_code": error_code, "created_at": datetime.now(timezone.utc).isoformat(),
