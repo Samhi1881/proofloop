@@ -285,7 +285,7 @@ def record_audit_event(db, event_type, *, actor_user_id=None, workspace_id=None,
 
 def get_workspace_experiment(db, user_id, workspace_id, experiment_id, allowed_roles=None):
     """Fetch an experiment only through an active workspace membership."""
-    roles = allowed_roles or WORKSPACE_ROLES
+    roles = WORKSPACE_ROLES if allowed_roles is None else allowed_roles
     require_workspace_role(db, user_id, workspace_id, roles)
     return db.execute(
         "SELECT * FROM experiments WHERE id=? AND workspace_id=?",
