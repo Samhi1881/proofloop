@@ -470,3 +470,10 @@ def test_human_review_requires_non_generic_reviewer_and_rationale(tmp_path, monk
         assert short.status_code == 422
         valid = client.post("/api/v1/verifications/VER-PROV/review", json={"decision":"CONFIRMED","reviewer_label":"reviewer-42","notes":"The cited passage directly contradicts the claim."})
         assert valid.status_code == 201, valid.text
+        assert valid.json()["adjudication_status"] == "AWAITING_SECOND_REVIEW"
+        duplicate_reviewer = client.post("/api/v1/verifications/VER-PROV/review", json={"decision":"CONFIRMED","reviewer_label":"reviewer-42","notes":"I am repeating my previous decision."})
+        assert duplicate_reviewer.status_code == 409
+        second = client.post("/api/v1/verifications/VER-PROV/review", json={"decision":"INSUFFICIENT_EVIDENCE","reviewer_label":"reviewer-43","notes":"The passage does not establish the claim either way."})
+        assert second.status_code == 201, second.text
+        assert second.json()["review_count"] == 2
+        assert second.json()["adjudication_status"] == "REVIEW_DISPUTED"
