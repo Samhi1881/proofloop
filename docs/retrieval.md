@@ -57,7 +57,7 @@ cd backend
 python scripts/evaluate_verification.py path/to/verification-labels.json --output verification-results.json
 ```
 
-The report includes accuracy, macro-F1, per-class precision/recall/F1, a confusion matrix, and evidence-citation rate. This tool scores supplied predictions only; it does not call a verifier or independently determine whether a claim is true. Human labels should be adjudicated against the supplied evidence, with unclear or disputed cases resolved before inclusion.
+The report includes accuracy, macro-F1, per-class precision/recall/F1, a confusion matrix, evidence-citation rate, decision coverage (the share of cases receiving a definitive supported/contradicted verdict), selective accuracy among those definitive decisions, and the false-definitive rate on gold insufficient-evidence cases. Read coverage and selective accuracy together: a system can appear accurate by abstaining on most cases. This tool scores supplied predictions only; it does not call a verifier or independently determine whether a claim is true. Human labels should be adjudicated against the supplied evidence, with unclear or disputed cases resolved before inclusion.
 
 ## Current limitations and next research work
 
