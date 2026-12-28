@@ -52,8 +52,13 @@ def split_passages(text: str, max_chars: int = 900, overlap_chars: int = 120) ->
                     current = ""
                 append_bounded(sentence)
             elif current and len(current) + len(sentence) + 1 > max_chars:
-                append_bounded(current)
-                current = sentence
+                previous = current
+                append_bounded(previous)
+                carry = previous[-overlap_chars:] if overlap_chars else ""
+                if carry and len(carry) + len(sentence) + 1 <= max_chars:
+                    current = f"{carry} {sentence}"
+                else:
+                    current = sentence
             else:
                 current = f"{current} {sentence}".strip()
         if current:
