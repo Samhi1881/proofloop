@@ -131,16 +131,21 @@ def require_provider(model: str | None = None):
     return selected_model
 
 
-async def chat_completion(messages: list[dict], model: str, temperature: float = 0.2):
-    headers = {"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"}
-    if API_MODE == "responses":
+async def chat_completion(messages: list[dict], model: str, temperature: float = 0.2, *, api_key: str | None = None, base_url: str | None = None, api_mode: str | None = None):
+    selected_key = api_key or API_KEY
+    selected_base = (base_url or BASE_URL).rstrip("/")
+    selected_mode = (api_mode or API_MODE).strip().lower()
+    if not selected_key:
+        raise HTTPException(status_code=503, detail="The selected model provider is not configured.")
+    headers = {"Authorization": f"Bearer {selected_key}", "Content-Type": "application/json"}
+    if selected_mode == "responses":
         payload = {"model": model, "input": messages, "store": False}
-        endpoint = f"{BASE_URL}/responses"
-    elif API_MODE == "chat_completions":
+        endpoint = f"{selected_base}/responses"
+    elif selected_mode == "chat_completions":
         payload = {"model": model, "messages": messages, "temperature": temperature}
-        endpoint = f"{BASE_URL}/chat/completions"
+        endpoint = f"{selected_base}/chat/completions"
     else:
-        raise HTTPException(status_code=500, detail="OPENAI_API_MODE must be chat_completions or responses.")
+        raise HTTPException(status_code=500, detail="API mode must be chat_completions or responses.")
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=15.0)) as client:
             response = await client.post(endpoint, headers=headers, json=payload)
@@ -194,7 +199,7 @@ def health():
 
 @app.get("/api/v1/providers/status")
 def provider_status():
-    return {"provider": "sarvam" if IS_SARVAM else "openai-compatible", "api_mode": API_MODE, "configured": bool(API_KEY and DEFAULT_MODEL), "model_configured": bool(DEFAULT_MODEL), "model": DEFAULT_MODEL or None}
+    return {"provider": "sarvam" if IS_SARVAM else "openai-compatible", "api_mode": API_MODE, "configured": bool(API_KEY and DEFAULT_MODEL), "model_configured": bool(DEFAULT_MODEL), "model": DEFAULT_MODEL or None, "independent_verifier_configured": bool(os.getenv("PROOFLOOP_VERIFIER_API_KEY") and os.getenv("PROOFLOOP_VERIFIER_MODEL") and os.getenv("PROOFLOOP_VERIFIER_BASE_URL")), "verifier_model": os.getenv("PROOFLOOP_VERIFIER_MODEL") or None}
 
 
 @app.get("/api/v1/experiments")
