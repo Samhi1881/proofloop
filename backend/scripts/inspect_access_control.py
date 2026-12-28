@@ -28,7 +28,7 @@ def inspect_database(database_path):
     path = Path(database_path)
     if not path.is_file():
         raise FileNotFoundError(f"Database does not exist: {path}")
-    db = sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True)
+    db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
     db.row_factory = sqlite3.Row
     try:
         tables = db.execute(
@@ -69,9 +69,7 @@ def inspect_database(database_path):
             "read_only": True,
             "tables": inventory,
             "workspace_ownership_gaps": gaps,
-            "safe_for_multi_tenant_use": not gaps and all(
-                item["has_workspace_id"] for item in inventory
-            ),
+            "safe_for_multi_tenant_use": not gaps,
         }
     finally:
         db.close()
