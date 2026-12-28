@@ -10,7 +10,7 @@ The current build is a local research prototype. It is not production-hardened a
 - SQL queries use parameter binding.
 - Retrieved passages are explicitly framed as untrusted data in verifier/correction prompts.
 - Model verdicts are separate from human review decisions.
-- CORS defaults to localhost and can be configured by environment; origins are trimmed and deduplicated, and wildcard, empty or path-bearing origins are rejected while credentialed CORS is enabled.
+- CORS defaults to localhost and can be configured by environment; origins are parsed and normalized, then deduplicated. Wildcard, empty, malformed, credential-bearing, path-bearing, query-bearing and fragment-bearing origins are rejected while credentialed CORS is enabled.
 - SQLite connections enable foreign-key enforcement and a bounded five-second busy timeout to reduce avoidable lock failures.
 - API responses include baseline browser security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and a restrictive `Permissions-Policy`). These are defence-in-depth controls, not a substitute for authentication or a frontend content-security policy.
 - Container processes run as non-root users; the API data volume is writable by its dedicated service user.
