@@ -161,7 +161,7 @@ def character_ngrams(value: str, n: int = 3) -> set[str]:
     return grams
 
 
-def retrieve_bm25(db, query: str, limit: int = 5):
+def retrieve_bm25(db, query: str, limit: int = 5, language: str | None = None):
     query_terms = tokenise(query)
     if not query_terms:
         return []
@@ -209,12 +209,16 @@ def retrieve_bm25(db, query: str, limit: int = 5):
         # Avoid surfacing weak fuzzy-only matches as evidence candidates.
         if lexical_score == 0 and fuzzy_score < 0.2:
             continue
-        score = lexical_score + (0.35 * fuzzy_score)
+        base_score = lexical_score + (0.35 * fuzzy_score)
+        language_match = bool(language and language.casefold() != "unknown" and
+                              row["language"].casefold() == language.casefold())
+        score = base_score * (1.15 if language_match else 1.0)
         if score > 0:
             item = dict(row)
             item["score"] = round(score, 6)
             item["lexical_score"] = round(lexical_score, 6)
             item["character_score"] = round(fuzzy_score, 6)
+            item["language_match"] = language_match
             scored.append(item)
     scored.sort(key=lambda item: item["score"], reverse=True)
     return scored[:limit]
