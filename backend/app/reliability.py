@@ -22,7 +22,7 @@ def tokenise(value: str) -> list[str]:
 def split_passages(text: str, max_chars: int = 900, overlap_chars: int = 120) -> list[str]:
     if max_chars < 100 or overlap_chars < 0 or overlap_chars >= max_chars:
         raise ValueError("Passage size must be at least 100 characters and overlap smaller than passage size.")
-    paragraphs = [part.strip() for part in re.split(r"\\n\\s*\\n", text) if part.strip()]
+    paragraphs = [part.strip() for part in re.split(r"\n\s*\n", text) if part.strip()]
     passages = []
 
     def append_bounded(value: str):
@@ -43,7 +43,7 @@ def split_passages(text: str, max_chars: int = 900, overlap_chars: int = 120) ->
         if len(paragraph) <= max_chars:
             passages.append(paragraph)
             continue
-        sentences = re.split(r"(?<=[.!?।])\\s+", paragraph)
+        sentences = re.split(r"(?<=[.!?।])\s+", paragraph)
         current = ""
         for sentence in sentences:
             if len(sentence) > max_chars:
