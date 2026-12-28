@@ -466,7 +466,7 @@ def test_human_review_requires_non_generic_reviewer_and_rationale(tmp_path, monk
                 ("VER-PROV", "CLM-PROV", "CONTRADICTED", "Machine rationale", 0.9, '["PASS-PROV"]', "verifier", "PENDING_HUMAN_REVIEW", "2026-12-28T00:00:00+00:00"))
         generic = client.post("/api/v1/verifications/VER-PROV/review", json={"decision":"CONFIRMED","reviewer_label":"student-review","notes":""})
         assert generic.status_code == 422
-        short = client.post("/api/v1/verifications/VER-PROV/review", json={"decision":"CONFIRMED","reviewer_label":"reviewer-42","notes":"Looks wrong."})
+        short = client.post("/api/v1/verifications/VER-PROV/review", json={"decision":"CONFIRMED","reviewer_label":"reviewer-42","notes":"Wrong."})
         assert short.status_code == 422
         valid = client.post("/api/v1/verifications/VER-PROV/review", json={"decision":"CONFIRMED","reviewer_label":"reviewer-42","notes":"The cited passage directly contradicts the claim."})
         assert valid.status_code == 201, valid.text
