@@ -21,6 +21,7 @@ DATABASE_PATH = Path(os.getenv("PROOFLOOP_DATABASE_PATH", "proofloop.db"))
 API_KEY = os.getenv("OPENAI_API_KEY", "")
 BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
 DEFAULT_MODEL = os.getenv("OPENAI_MODEL", "")
+API_MODE = os.getenv("OPENAI_API_MODE", "chat_completions").strip().lower()
 
 app = FastAPI(title="ProofLoop API", version="0.2.0", description="Evidence-grounded multilingual GenAI reliability experiments")
 app.add_middleware(
@@ -102,10 +103,17 @@ def require_provider(model: str | None = None):
 
 async def chat_completion(messages: list[dict], model: str, temperature: float = 0.2):
     headers = {"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"}
-    payload = {"model": model, "messages": messages, "temperature": temperature}
+    if API_MODE == "responses":
+        payload = {"model": model, "input": messages, "temperature": temperature, "store": False}
+        endpoint = f"{BASE_URL}/responses"
+    elif API_MODE == "chat_completions":
+        payload = {"model": model, "messages": messages, "temperature": temperature}
+        endpoint = f"{BASE_URL}/chat/completions"
+    else:
+        raise HTTPException(status_code=500, detail="OPENAI_API_MODE must be chat_completions or responses.")
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=15.0)) as client:
-            response = await client.post(f"{BASE_URL}/chat/completions", headers=headers, json=payload)
+            response = await client.post(endpoint, headers=headers, json=payload)
     except httpx.TimeoutException:
         raise HTTPException(status_code=504, detail="Model provider timed out. No successful response was recorded.")
     except httpx.HTTPError:
@@ -116,14 +124,27 @@ async def chat_completion(messages: list[dict], model: str, temperature: float =
         data = response.json()
     except ValueError:
         raise HTTPException(status_code=502, detail="Model provider returned a non-JSON response.")
-    choices = data.get("choices") or []
-    if not choices:
-        raise HTTPException(status_code=502, detail="Model provider returned no completion choices.")
-    message = choices[0].get("message") or {}
-    text = message.get("content")
-    if not isinstance(text, str) or not text.strip():
+    if API_MODE == "responses":
+        generated = data.get("output_text")
+        if not isinstance(generated, str) or not generated.strip():
+            fragments = []
+            for item in data.get("output", []):
+                for part in item.get("content", []):
+                    if part.get("type") == "output_text" and isinstance(part.get("text"), str):
+                        fragments.append(part["text"])
+            generated = "\n".join(fragments)
+        usage = data.get("usage") or {}
+        normalized_usage = {"prompt_tokens": usage.get("input_tokens"), "completion_tokens": usage.get("output_tokens")}
+    else:
+        choices = data.get("choices") or []
+        if not choices:
+            raise HTTPException(status_code=502, detail="Model provider returned no completion choices.")
+        message = choices[0].get("message") or {}
+        generated = message.get("content")
+        normalized_usage = data.get("usage") or {}
+    if not isinstance(generated, str) or not generated.strip():
         raise HTTPException(status_code=502, detail="Model provider returned an empty or non-text response.")
-    return text, data.get("usage") or {}
+    return generated, normalized_usage
 
 
 @app.on_event("startup")
