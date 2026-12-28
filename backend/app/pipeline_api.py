@@ -290,8 +290,13 @@ def review_claim(verification_id: str,payload: ReviewCreate):
         row=db.execute("""SELECT v.*,c.id AS claim_id,c.experiment_id,c.run_id FROM verifications v
             JOIN claims c ON c.id=v.claim_id WHERE v.id=?""",(verification_id,)).fetchone()
         if row is None: raise HTTPException(status_code=404,detail="Verification not found.")
-        if row["status"] != "PENDING_HUMAN_REVIEW":
-            raise HTTPException(status_code=409,detail="This verification has already been adjudicated.")
+        prior_reviews=db.execute("SELECT decision,reviewer_label FROM human_reviews WHERE verification_id=? ORDER BY created_at",(verification_id,)).fetchall()
+        if row["status"] not in {"PENDING_HUMAN_REVIEW","AWAITING_SECOND_REVIEW"}:
+            raise HTTPException(status_code=409,detail="This verification is closed to further reviews.")
+        if len(prior_reviews)>=2:
+            raise HTTPException(status_code=409,detail="This verification already has two independent reviews.")
+        if any(item["reviewer_label"].casefold()==payload.reviewer_label.casefold() for item in prior_reviews):
+            raise HTTPException(status_code=409,detail="A second review must come from a different reviewer label.")
         if payload.decision in {"CONFIRMED","OVERTURNED"}:
             if row["verdict"] != "CONTRADICTED":
                 raise HTTPException(status_code=409,detail="Only a contradiction verdict can be confirmed or overturned.")
@@ -302,9 +307,11 @@ def review_claim(verification_id: str,payload: ReviewCreate):
         review_id="REV-"+uuid4().hex[:10].upper()
         db.execute("INSERT INTO human_reviews (id,verification_id,decision,reviewer_label,notes,created_at) VALUES (?,?,?,?,?,?)",
             (review_id,verification_id,payload.decision,payload.reviewer_label,payload.notes,now()))
-        db.execute("UPDATE verifications SET status=? WHERE id=?",(payload.decision,verification_id))
+        review_count=len(prior_reviews)+1
+        adjudication_status="AWAITING_SECOND_REVIEW" if review_count==1 else ("REVIEW_DISPUTED" if prior_reviews[0]["decision"]!=payload.decision else payload.decision)
+        db.execute("UPDATE verifications SET status=? WHERE id=?",(adjudication_status,verification_id))
         failure_id=None
-        if payload.decision=="CONFIRMED" and row["verdict"]=="CONTRADICTED":
+        if adjudication_status=="CONFIRMED" and row["verdict"]=="CONTRADICTED":
             existing=db.execute("SELECT id FROM failure_cards WHERE verification_id=?",(verification_id,)).fetchone()
             if existing:
                 failure_id=existing["id"]
@@ -312,7 +319,9 @@ def review_claim(verification_id: str,payload: ReviewCreate):
                 failure_id="FC-"+uuid4().hex[:10].upper()
                 db.execute("INSERT INTO failure_cards (id,experiment_id,run_id,claim_id,verification_id,review_id,status,created_at) VALUES (?,?,?,?,?,?,?,?)",
                     (failure_id,row["experiment_id"],row["run_id"],row["claim_id"],verification_id,review_id,"CONFIRMED",now()))
-    return {"review_id":review_id,"decision":payload.decision,"failure_card_id":failure_id}
+    return {"review_id":review_id,"decision":payload.decision,"failure_card_id":failure_id,
+        "review_count":review_count,"adjudication_status":adjudication_status,
+        "consensus_reached":review_count==2 and adjudication_status!="REVIEW_DISPUTED"}
 
 
 @router.get("/evaluations/verification-dataset")
