@@ -30,6 +30,7 @@ The API exposes the lexical and character contributions separately. The combined
 - Missing or weak evidence must result in insufficient evidence.
 - Machine verdicts remain pending human review.
 - Extracted claims may retain a verbatim quote and character offsets into the original model response; invalid or absent quotes do not receive fabricated offsets.
+- Claim extraction is capped at eight propositions per response, removes exact repeats, and applies a conservative token-overlap check for near-duplicates while preserving negation differences. This is a deterministic noise-reduction guard, not a semantic entailment or atomicity guarantee.
 - Confirming or overturning a contradiction requires linked evidence and a valid pending review.
 
 ## Current limitations and next research work
