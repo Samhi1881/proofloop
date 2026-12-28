@@ -339,3 +339,38 @@ def test_human_review_rejects_contradiction_without_linked_evidence(tmp_path, mo
         response = client.post("/api/v1/verifications/VER-GUARD/review", json={"decision":"CONFIRMED"})
         assert response.status_code == 409
         assert "cited evidence" in response.json()["detail"]
+
+
+def test_definitive_verdict_requires_valid_confidence_and_rationale(tmp_path, monkeypatch):
+    from app import pipeline_api
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "verifier-metadata-test.db")
+    monkeypatch.setattr(main, "API_KEY", "test-key")
+    monkeypatch.setattr(main, "DEFAULT_MODEL", "test-model")
+    monkeypatch.delenv("PROOFLOOP_VERIFIER_MODEL", raising=False)
+    replies = [
+        '{"claims":[{"claim_text":"The capital of France is Lyon.","language":"English"}]}',
+        '{"verdict":"CONTRADICTED","rationale":"The source says Paris.","confidence":"very sure","evidence_ids":["PLACEHOLDER"]}'
+    ]
+    async def fake_completion(messages, model, temperature=0.2, **kwargs):
+        value = replies.pop(0)
+        if "PLACEHOLDER" in value:
+            with main.connection() as db:
+                row = db.execute("SELECT id FROM evidence_passages LIMIT 1").fetchone()
+            value = value.replace("PLACEHOLDER", row["id"])
+        return value, {}
+    monkeypatch.setattr(pipeline_api, "chat_completion", fake_completion)
+    with TestClient(main.app) as client:
+        experiment = client.post("/api/v1/experiments", json={"name":"Verifier metadata guard"}).json()
+        with main.connection() as db:
+            db.execute("INSERT INTO questions (id,experiment_id,question_text,language_profile,challenge_type,difficulty,expected_answer,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                ("Q-META",experiment["id"],"What is the capital of France?","English","factual","easy","Paris","APPROVED","2026-12-28T00:00:00Z"))
+            db.execute("INSERT INTO model_runs (id,experiment_id,question_id,repetition,provider,model,prompt,response,latency_ms,prompt_tokens,completion_tokens,status,error_code,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("RUN-META",experiment["id"],"Q-META",1,"mock","test-model","question","The capital of France is Lyon.",1,1,1,"SUCCEEDED",None,"2026-12-28T00:00:00Z"))
+        added = client.post("/api/v1/evidence", json={"title":"France facts","text":"The capital of France is Paris. Paris is the seat of the French government."})
+        assert added.status_code == 201
+        verified = client.post("/api/v1/model-runs/RUN-META/verify")
+        assert verified.status_code == 201
+        claim = verified.json()["claims"][0]
+        assert claim["verdict"] == "INSUFFICIENT_EVIDENCE"
+        assert claim["confidence"] == 0.0
+        assert "valid confidence" in claim["rationale"]
