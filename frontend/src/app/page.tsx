@@ -226,17 +226,6 @@ export default function Home() {
     setClaims(current => [...current, ...(data.claims ?? [])]);
   }
 
-  async function reviewClaim(claim: typeof claims[number], decision: string) {
-    try {
-      const response = await fetch(`http://localhost:8000/api/v1/verifications/${claim.verification_id}/review`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ decision, reviewer_label: 'workspace-reviewer' }) });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || 'Review failed');
-      setNotice(data.failure_card_id ? `Human-confirmed failure created: ${data.failure_card_id}` : `Review recorded: ${decision}`);
-      const cards = await fetch('http://localhost:8000/api/v1/failure-cards');
-      if (cards.ok) { const latest = await cards.json(); setFailureCards(latest.items ?? []); }
-    } catch (error) { setNotice(error instanceof Error ? error.message : 'Review failed.'); }
-  }
-
   async function correctCard(cardId: string) {
     try {
       const response = await fetch(`http://localhost:8000/api/v1/failure-cards/${cardId}/correct`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
