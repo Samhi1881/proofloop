@@ -30,12 +30,18 @@ export default function Home() {
   const [questions, setQuestions] = useState<Array<{id:string;question_text:string;challenge_type:string;difficulty:string;status:string}>>([]);
   const [busy, setBusy] = useState(false);
   const [runSummary, setRunSummary] = useState('');
+  const [claims, setClaims] = useState<Array<{claim_id:string;claim_text:string;verification_id:string;verdict:string;rationale:string;confidence:number|null}>>([]);
+  const [failureCards, setFailureCards] = useState<Array<{id:string;claim_text:string;status:string;original_response:string}>>([]);
+  const [evidenceTitle, setEvidenceTitle] = useState('');
+  const [evidenceText, setEvidenceText] = useState('');
+  const [evidenceUrl, setEvidenceUrl] = useState('');
 
   useEffect(() => {
     fetch('http://localhost:8000/api/v1/experiments')
       .then(response => { if (!response.ok) throw new Error('API unavailable'); return response.json(); })
       .then(data => { setExperiments(data.items ?? []); setApiOnline(true); })
       .catch(() => setApiOnline(false));
+    fetch('http://localhost:8000/api/v1/failure-cards').then(r => r.json()).then(d => setFailureCards(d.items ?? [])).catch(() => {});
     fetch('http://localhost:8000/api/v1/providers/status')
       .then(response => response.json())
       .then(data => setProviderConfigured(Boolean(data.configured)))
@@ -76,11 +82,52 @@ export default function Home() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Model run failed');
       setRunSummary(`${data.succeeded} successful · ${data.failed} failed · ${data.count} total runs`);
+      for (const run of data.items ?? []) { if (run.status === 'SUCCEEDED') { try { await verifyRun(run.id); } catch (error) { setNotice(error instanceof Error ? error.message : 'Claim extraction failed.'); } } }
       const refreshed = await fetch('http://localhost:8000/api/v1/experiments');
       if (refreshed.ok) { const latest = await refreshed.json(); setExperiments(latest.items ?? []); }
-      setNotice('Model run records saved. Claim extraction and evidence verification are not yet part of this milestone.');
+      setNotice('Model responses processed. Claims without matching evidence are explicitly marked insufficient and need human review.');
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Model run failed.'); }
     finally { setBusy(false); }
+  }
+
+  async function addEvidence() {
+    if (!evidenceTitle.trim() || evidenceText.trim().length < 30) { setNotice('Add a title and at least 30 characters of source text.'); return; }
+    setBusy(true);
+    try {
+      const response = await fetch('http://localhost:8000/api/v1/evidence', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: evidenceTitle, text: evidenceText, source_url: evidenceUrl, language: 'unknown', source_type: 'user_provided' }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'Evidence import failed');
+      setNotice(`Evidence source saved (${data.passage_count} passages).`);
+      setEvidenceTitle(''); setEvidenceText(''); setEvidenceUrl('');
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Evidence import failed.'); }
+    finally { setBusy(false); }
+  }
+
+  async function verifyRun(runId: string) {
+    const response = await fetch(`http://localhost:8000/api/v1/model-runs/${runId}/verify`, { method: 'POST' });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || 'Claim verification failed');
+    setClaims(current => [...current, ...(data.claims ?? [])]);
+  }
+
+  async function reviewClaim(claim: typeof claims[number], decision: string) {
+    try {
+      const response = await fetch(`http://localhost:8000/api/v1/verifications/${claim.verification_id}/review`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ decision, reviewer_label: 'workspace-reviewer' }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'Review failed');
+      setNotice(data.failure_card_id ? `Human-confirmed failure created: ${data.failure_card_id}` : `Review recorded: ${decision}`);
+      const cards = await fetch('http://localhost:8000/api/v1/failure-cards');
+      if (cards.ok) { const latest = await cards.json(); setFailureCards(latest.items ?? []); }
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Review failed.'); }
+  }
+
+  async function correctCard(cardId: string) {
+    try {
+      const response = await fetch(`http://localhost:8000/api/v1/failure-cards/${cardId}/correct`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'Correction failed');
+      setNotice(`Correction drafted: ${data.correction_id}. Retest is available through the API.`);
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Correction failed.'); }
   }
 
   const metrics = [
@@ -141,6 +188,24 @@ export default function Home() {
         </div>
 
         <div className="mt-5 grid gap-5 xl:grid-cols-2"><div className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6"><div className="flex items-center justify-between"><h3 className="font-semibold">Recent experiments</h3><span className="text-[10px] text-slate-500">LIVE RECORDS</span></div>{experiments.length === 0 ? <div className="mt-8 flex flex-col items-center py-5 text-center"><div className="rounded-2xl border border-white/10 bg-[#0b1828] p-4 text-slate-500"><FlaskConical size={23}/></div><p className="mt-4 text-sm font-medium">No experiments recorded</p><p className="mt-1 max-w-xs text-xs leading-5 text-slate-500">Saved experiment configurations will appear here. Model runs are a separate stage.</p></div> : <div className="mt-5 space-y-3">{experiments.slice(0,5).map(item=><div key={item.id} className="flex items-center justify-between rounded-xl border border-white/[.06] bg-[#0b1828] p-3"><div><p className="text-xs font-medium">{item.name}</p><p className="mt-1 text-[10px] text-slate-500">{item.id} · {new Date(item.created_at).toLocaleString()}</p></div><span className="rounded-md bg-amber-400/10 px-2 py-1 text-[10px] text-amber-300">{item.status}</span></div>)}</div>}</div><div className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6"><div className="flex items-center justify-between"><h3 className="font-semibold">Failure cards</h3><ShieldAlert size={17} className="text-slate-500"/></div><div className="mt-8 flex flex-col items-center py-5 text-center"><div className="rounded-2xl border border-white/10 bg-[#0b1828] p-4 text-slate-500"><ShieldCheck size={23}/></div><p className="mt-4 text-sm font-medium">No confirmed failures yet</p><p className="mt-1 max-w-xs text-xs leading-5 text-slate-500">Only human-confirmed failures become confirmed Failure Cards. Machine flags remain provisional.</p></div></div></div>
+        <div className="mt-5 grid gap-5 xl:grid-cols-2">
+          <section className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6">
+            <h3 className="font-semibold">Evidence library</h3><p className="mt-1 text-xs leading-5 text-slate-400">Add source text that your team is authorised to use. ProofLoop stores passages and retrieves them with transparent BM25 ranking.</p>
+            <input value={evidenceTitle} onChange={e=>setEvidenceTitle(e.target.value)} placeholder="Source title" className="mt-4 w-full rounded-lg border border-white/10 bg-[#0b1828] px-3 py-2.5 text-xs"/>
+            <input value={evidenceUrl} onChange={e=>setEvidenceUrl(e.target.value)} placeholder="Source URL (optional)" className="mt-2 w-full rounded-lg border border-white/10 bg-[#0b1828] px-3 py-2.5 text-xs"/>
+            <textarea value={evidenceText} onChange={e=>setEvidenceText(e.target.value)} placeholder="Paste the source text (minimum 30 characters)" rows={5} className="mt-2 w-full rounded-lg border border-white/10 bg-[#0b1828] px-3 py-2.5 text-xs"/>
+            <button disabled={busy} onClick={addEvidence} className="mt-3 rounded-lg bg-teal-400 px-4 py-2.5 text-xs font-bold text-[#05201f] disabled:opacity-40">Add evidence source</button>
+          </section>
+          <section className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6">
+            <h3 className="font-semibold">Claim review queue</h3><p className="mt-1 text-xs text-slate-400">Model verdicts are provisional. Human decisions are recorded separately.</p>
+            {claims.length===0 ? <p className="mt-6 text-xs text-slate-500">No extracted claims yet. Run an experiment after adding relevant evidence.</p> : claims.map(claim=><div key={claim.verification_id} className="mt-3 rounded-xl border border-white/10 bg-[#0b1828] p-3"><div className="text-xs leading-5">{claim.claim_text}</div><div className="mt-2 text-[10px] text-amber-300">{claim.verdict} · {claim.confidence===null?'confidence unavailable':`${Math.round(claim.confidence*100)}% model confidence`}</div><p className="mt-1 text-[11px] leading-5 text-slate-400">{claim.rationale}</p><div className="mt-3 flex flex-wrap gap-2"><button onClick={()=>reviewClaim(claim,'CONFIRMED')} className="rounded-md bg-rose-500/15 px-2.5 py-1.5 text-[10px] text-rose-200">Confirm failure</button><button onClick={()=>reviewClaim(claim,'OVERTURNED')} className="rounded-md border border-white/10 px-2.5 py-1.5 text-[10px] text-slate-300">Overturn</button><button onClick={()=>reviewClaim(claim,'UNCLEAR')} className="rounded-md border border-white/10 px-2.5 py-1.5 text-[10px] text-slate-300">Unclear</button></div></div>)}
+          </section>
+        </div>
+        <section className="mt-5 rounded-2xl border border-white/[.08] bg-[#101e30] p-6">
+          <h3 className="font-semibold">Confirmed Failure Cards</h3>
+          {failureCards.length===0 ? <p className="mt-4 text-xs text-slate-500">Failure Cards appear only after a human reviewer confirms a contradicted claim.</p> : failureCards.map(card=><div key={card.id} className="mt-3 flex flex-col justify-between gap-3 rounded-xl border border-white/10 bg-[#0b1828] p-4 md:flex-row md:items-center"><div><div className="text-xs font-semibold text-rose-200">{card.id} · {card.status}</div><p className="mt-1 text-xs text-slate-300">{card.claim_text}</p></div><button onClick={()=>correctCard(card.id)} className="rounded-lg bg-teal-400 px-3 py-2 text-xs font-bold text-[#05201f]">Draft evidence-based correction</button></div>)}
+        </section>
+
         <footer className="mt-8 flex flex-col justify-between gap-2 border-t border-white/[.07] pt-5 text-[11px] text-slate-600 sm:flex-row"><span>ProofLoop · Research build · 0.1.0</span><span>Scientific integrity over impressive-looking numbers.</span></footer>
       </div>
     </section>
