@@ -1,0 +1,167 @@
+"""Evidence-grounded claim review primitives for ProofLoop.
+
+The retrieval implementation is deliberately transparent BM25 over user-curated
+source passages. It does not pretend to be a multilingual dense retriever.
+"""
+import math
+import re
+import sqlite3
+from collections import Counter
+from datetime import datetime, timezone
+from uuid import uuid4
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def tokenise(value: str) -> list[str]:
+    return re.findall(r"[\w]+", value.casefold(), flags=re.UNICODE)
+
+
+def split_passages(text: str, max_chars: int = 900) -> list[str]:
+    paragraphs = [part.strip() for part in re.split(r"\n\s*\n", text) if part.strip()]
+    passages = []
+    for paragraph in paragraphs:
+        if len(paragraph) <= max_chars:
+            passages.append(paragraph)
+            continue
+        sentences = re.split(r"(?<=[.!?।])\s+", paragraph)
+        current = ""
+        for sentence in sentences:
+            if current and len(current) + len(sentence) + 1 > max_chars:
+                passages.append(current)
+                current = sentence
+            else:
+                current = f"{current} {sentence}".strip()
+        if current:
+            passages.append(current)
+    return passages
+
+
+def ensure_schema(db: sqlite3.Connection):
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS evidence_sources (
+      id TEXT PRIMARY KEY, title TEXT NOT NULL, source_url TEXT NOT NULL DEFAULT '',
+      publisher TEXT NOT NULL DEFAULT '', language TEXT NOT NULL DEFAULT 'unknown',
+      source_type TEXT NOT NULL DEFAULT 'user_provided', licence TEXT NOT NULL DEFAULT 'unspecified',
+      content_sha256 TEXT NOT NULL, created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS evidence_passages (
+      id TEXT PRIMARY KEY, source_id TEXT NOT NULL REFERENCES evidence_sources(id),
+      passage_index INTEGER NOT NULL, text TEXT NOT NULL, token_count INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS claims (
+      id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES model_runs(id),
+      experiment_id TEXT NOT NULL, claim_text TEXT NOT NULL, language TEXT NOT NULL DEFAULT 'unknown',
+      entities_json TEXT NOT NULL DEFAULT '[]', extraction_confidence REAL,
+      response_start INTEGER, response_end INTEGER, created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS claim_evidence (
+      id TEXT PRIMARY KEY, claim_id TEXT NOT NULL REFERENCES claims(id),
+      passage_id TEXT NOT NULL REFERENCES evidence_passages(id), rank INTEGER NOT NULL,
+      score REAL NOT NULL, created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS verifications (
+      id TEXT PRIMARY KEY, claim_id TEXT NOT NULL REFERENCES claims(id),
+      verdict TEXT NOT NULL, rationale TEXT NOT NULL, confidence REAL,
+      evidence_ids_json TEXT NOT NULL, verifier_model TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'PENDING_HUMAN_REVIEW', created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS human_reviews (
+      id TEXT PRIMARY KEY, verification_id TEXT NOT NULL REFERENCES verifications(id),
+      decision TEXT NOT NULL, reviewer_label TEXT NOT NULL DEFAULT 'reviewer',
+      notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS corrections (
+      id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES model_runs(id),
+      experiment_id TEXT NOT NULL, original_response TEXT NOT NULL,
+      corrected_response TEXT NOT NULL, evidence_ids_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'DRAFT', created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS retests (
+      id TEXT PRIMARY KEY, correction_id TEXT NOT NULL REFERENCES corrections(id),
+      response TEXT NOT NULL, verdict TEXT NOT NULL, rationale TEXT NOT NULL,
+      model TEXT NOT NULL, created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS failure_cards (
+      id TEXT PRIMARY KEY, experiment_id TEXT NOT NULL, run_id TEXT NOT NULL,
+      claim_id TEXT NOT NULL, verification_id TEXT NOT NULL,
+      review_id TEXT NOT NULL, correction_id TEXT,
+      status TEXT NOT NULL, created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_passages_source ON evidence_passages(source_id);
+    CREATE INDEX IF NOT EXISTS idx_claims_run ON claims(run_id);
+    CREATE INDEX IF NOT EXISTS idx_verifications_claim ON verifications(claim_id);
+    CREATE INDEX IF NOT EXISTS idx_failures_experiment ON failure_cards(experiment_id);
+    """)
+
+
+def add_evidence(db, title: str, text: str, source_url: str = "",
+                 publisher: str = "", language: str = "unknown",
+                 source_type: str = "user_provided", licence: str = "unspecified"):
+    import hashlib
+    clean = text.strip()
+    if len(clean) < 30:
+        raise ValueError("Evidence text must contain at least 30 characters.")
+    digest = hashlib.sha256(clean.encode("utf-8")).hexdigest()
+    existing = db.execute("SELECT id FROM evidence_sources WHERE content_sha256 = ?", (digest,)).fetchone()
+    if existing:
+        return existing["id"], 0, True
+    source_id = f"SRC-{uuid4().hex[:10].upper()}"
+    db.execute("""INSERT INTO evidence_sources
+        (id,title,source_url,publisher,language,source_type,licence,content_sha256,created_at)
+        VALUES (?,?,?,?,?,?,?,?,?)""",
+        (source_id,title.strip(),source_url.strip(),publisher.strip(),language.strip(),
+         source_type,licence,digest,now()))
+    passages = split_passages(clean)
+    for index, passage in enumerate(passages):
+        passage_id = f"EV-{uuid4().hex[:10].upper()}"
+        db.execute("""INSERT INTO evidence_passages
+            (id,source_id,passage_index,text,token_count,created_at) VALUES (?,?,?,?,?,?)""",
+            (passage_id,source_id,index,passage,len(tokenise(passage)),now()))
+    return source_id, len(passages), False
+
+
+def retrieve_bm25(db, query: str, limit: int = 5):
+    query_terms = tokenise(query)
+    if not query_terms:
+        return []
+    rows = db.execute("""SELECT p.id AS passage_id,p.text,p.token_count,
+        s.id AS source_id,s.title,s.source_url,s.publisher,s.language,s.source_type
+        FROM evidence_passages p JOIN evidence_sources s ON s.id=p.source_id""").fetchall()
+    if not rows:
+        return []
+    docs = []
+    document_frequency = Counter()
+    for row in rows:
+        terms = tokenise(row["text"])
+        frequencies = Counter(terms)
+        docs.append((row, frequencies, len(terms)))
+        for term in set(terms):
+            document_frequency[term] += 1
+    average_length = sum(item[2] for item in docs) / len(docs)
+    scored = []
+    for row, frequencies, length in docs:
+        score = 0.0
+        for term in query_terms:
+            if not frequencies[term]:
+                continue
+            idf = math.log(1 + (len(docs) - document_frequency[term] + 0.5) /
+                           (document_frequency[term] + 0.5))
+            denominator = frequencies[term] + 1.2 * (1 - 0.75 + 0.75 * length / max(average_length, 1))
+            score += idf * frequencies[term] * 2.2 / denominator
+        if score > 0:
+            item = dict(row)
+            item["score"] = round(score, 6)
+            scored.append(item)
+    scored.sort(key=lambda item: item["score"], reverse=True)
+    return scored[:limit]
+
+
+def list_evidence(db):
+    rows = db.execute("""SELECT s.*,COUNT(p.id) AS passage_count
+        FROM evidence_sources s LEFT JOIN evidence_passages p ON p.source_id=s.id
+        GROUP BY s.id ORDER BY s.created_at DESC""").fetchall()
+    return [dict(row) for row in rows]
