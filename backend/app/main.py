@@ -104,7 +104,7 @@ def require_provider(model: str | None = None):
 async def chat_completion(messages: list[dict], model: str, temperature: float = 0.2):
     headers = {"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"}
     if API_MODE == "responses":
-        payload = {"model": model, "input": messages, "temperature": temperature, "store": False}
+        payload = {"model": model, "input": messages, "store": False}
         endpoint = f"{BASE_URL}/responses"
     elif API_MODE == "chat_completions":
         payload = {"model": model, "messages": messages, "temperature": temperature}
@@ -159,7 +159,7 @@ def health():
 
 @app.get("/api/v1/providers/status")
 def provider_status():
-    return {"provider": "openai-compatible", "configured": bool(API_KEY and DEFAULT_MODEL), "model_configured": bool(DEFAULT_MODEL)}
+    return {"provider": "openai-compatible", "api_mode": API_MODE, "configured": bool(API_KEY and DEFAULT_MODEL), "model_configured": bool(DEFAULT_MODEL)}
 
 
 @app.get("/api/v1/experiments")
