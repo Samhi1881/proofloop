@@ -81,7 +81,7 @@ export default function Home() {
     window.localStorage.setItem('proofloop-persona', id);
     setShowPersonaPicker(false);
     const selected = personas.find(item => item.id === id);
-    setActive(selected?.id === 'ravi' ? 'Human review' : selected?.id === 'farah' ? 'Benchmarks' : 'Overview');
+    setActive(selected?.id === 'ravi' ? 'Review' : selected?.id === 'farah' ? 'Results' : selected?.id === 'meena' ? 'Teacher View' : 'Check');
   }
 
 
@@ -247,8 +247,12 @@ export default function Home() {
         <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-700 to-teal-400 text-white"><ShieldCheck size={25}/></div>
         <div><div className="text-[21px] font-bold tracking-tight">Proof<span className="text-teal-400">Loop</span></div><div className="text-[10px] tracking-[.24em] text-slate-500">CATCH. VERIFY. CORRECT.</div></div>
       </div>
-      <div className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[.2em] text-slate-500">Workspace</div>
-      <nav className="space-y-1">{navigation.map(({label, icon: Icon}) => <button key={label} disabled={label !== 'Overview' && label !== 'New experiment' && label !== 'Language coverage'} onClick={() => { setActive(label); setShowCreate(label === 'New experiment'); }} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] transition ${active === label ? 'bg-teal-400/10 text-teal-300 ring-1 ring-teal-400/20' : 'text-slate-400 hover:bg-white/[.04] hover:text-slate-100'} disabled:cursor-not-allowed disabled:opacity-40`}><Icon size={17}/>{label}{label !== 'Overview' && label !== 'New experiment' && <span className="ml-auto text-[9px] uppercase tracking-wider">Planned</span>}</button>)}</nav>
+      <div className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[.2em] text-slate-500">Your workspace</div>
+      <div className="rounded-2xl border border-white/[.07] bg-[#101e30] p-4">
+        <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">{(() => { const current = personas.find(item => item.id === persona); const Icon = current?.icon ?? ShieldCheck; return <><span className="rounded-lg bg-teal-400/10 p-2 text-teal-300"><Icon size={17}/></span><span>{current?.name ?? 'ProofLoop'} · {current?.role ?? 'Workspace'}</span></>; })()}</div>
+        <p className="mt-3 text-xs leading-5 text-slate-400">{persona === 'ananya' ? 'Check answers and inspect evidence.' : persona === 'ravi' ? 'Review language meaning and equivalence.' : persona === 'farah' ? 'Trace model behaviour and failures.' : 'Explore human-reviewed learning examples.'}</p>
+        <button onClick={() => setShowPersonaPicker(true)} className="mt-4 text-[11px] font-medium text-teal-300 hover:text-teal-200">Switch workspace ↗</button>
+      </div>
       <div className="mt-auto rounded-2xl border border-teal-400/15 bg-teal-400/[.06] p-4"><div className="mb-2 flex items-center gap-2 text-sm font-semibold text-teal-200"><Sparkles size={15}/> Research mode</div><p className="text-xs leading-5 text-slate-400">Metrics remain blank until real experiment records exist. Demo data will never be mixed with measured results.</p></div>
       <div className="mt-5 flex items-center gap-2 border-t border-white/[.07] pt-4 text-xs text-slate-500"><div className="h-2 w-2 rounded-full bg-amber-400"/> {apiOnline ? 'API connected · SQLite registry' : 'API offline · start backend'}</div>
     </aside>
@@ -256,7 +260,7 @@ export default function Home() {
     <section className="lg:pl-[250px]">
       <header className="sticky top-0 z-10 flex h-[76px] items-center justify-between border-b border-white/[.07] bg-[#081321]/90 px-5 backdrop-blur-xl md:px-9">
         <div><div className="text-xs text-slate-500">Workspace / {active}</div><h1 className="mt-1 text-lg font-semibold">{active}</h1></div>
-        <div className="flex items-center gap-3"><button onClick={() => setShowPersonaPicker(true)} className="hidden items-center gap-2 rounded-xl border border-white/10 px-3 py-2 text-xs text-slate-300 sm:flex">{personas.find(item => item.id === persona)?.name ?? 'Choose persona'} · Switch view</button><button className="hidden items-center gap-2 rounded-xl border border-white/10 px-3 py-2 text-xs text-slate-400 sm:flex"><Search size={14}/> Search workspace</button><button onClick={() => {setActive('New experiment');setShowCreate(true);}} className="flex items-center gap-2 rounded-xl bg-teal-400 px-4 py-2.5 text-xs font-bold text-[#05201f] hover:bg-teal-300"><Plus size={15}/> New experiment</button><button aria-label="Workspace options" className="rounded-xl border border-white/10 p-2 text-slate-400"><SlidersHorizontal size={16}/></button></div>
+        <div className="flex items-center gap-3"><button onClick={() => setShowPersonaPicker(true)} className="hidden items-center gap-2 rounded-xl border border-white/10 px-3 py-2 text-xs text-slate-300 sm:flex">{personas.find(item => item.id === persona)?.name ?? 'Choose persona'} · Switch view</button><button className="hidden items-center gap-2 rounded-xl border border-white/10 px-3 py-2 text-xs text-slate-400 sm:flex"><Search size={14}/> Search workspace</button>{(persona === 'ananya' || persona === 'farah') && <button onClick={() => {setActive(persona === 'ananya' ? 'Check setup' : 'New experiment');setShowCreate(true);}} className="flex items-center gap-2 rounded-xl bg-teal-400 px-4 py-2.5 text-xs font-bold text-[#05201f] hover:bg-teal-300"><Plus size={15}/> {persona === 'ananya' ? 'Start a check' : 'New experiment'}</button>}<button aria-label="Workspace options" className="rounded-xl border border-white/10 p-2 text-slate-400"><SlidersHorizontal size={16}/></button></div>
       </header>
 
       <div className="mx-auto max-w-[1440px] px-5 py-8 md:px-9">
