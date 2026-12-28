@@ -76,7 +76,7 @@ def test_claim_pipeline_with_mocked_model(tmp_path, monkeypatch):
         'The capital of France is Paris, according to [EVIDENCE_ID].',
         '{"verdict":"SUPPORTED","rationale":"The corrected statement is supported by the source."}'
     ]
-    async def fake_completion(messages, model, temperature=0.2):
+    async def fake_completion(messages, model, temperature=0.2, **kwargs):
         value = replies.pop(0)
         if "PLACEHOLDER" in value:
             with main.connection() as db:
