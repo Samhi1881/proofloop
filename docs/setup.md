@@ -31,19 +31,15 @@ API docs: http://localhost:8000/docs
 ## Configure Sarvam-105B (first target model)
 
 1. Create an API subscription key in the [Sarvam dashboard](https://dashboard.sarvam.ai/).
-2. Copy `.env.example` to `.env` inside the `backend/` directory.
-3. Set the following values in `backend/.env`:
+2. Add it to the repository-root `.env` (the same file used by the standalone Sarvam test) or to `backend/.env`:
 
 ```dotenv
-OPENAI_API_KEY=YOUR_SARVAM_API_KEY
-OPENAI_BASE_URL=https://api.sarvam.ai/v2
-OPENAI_API_MODE=chat_completions
-OPENAI_MODEL=sarvam-105b
+SARVAM_API_KEY=YOUR_SARVAM_API_KEY
 ```
 
-The variable name `OPENAI_API_KEY` is retained for compatibility with the existing OpenAI-compatible adapter; the value is your Sarvam subscription key. Sarvam's Chat Completions API accepts Bearer authentication. The adapter sends requests to `https://api.sarvam.ai/v2/chat/completions`, using model ID `sarvam-105b`.
+With `SARVAM_API_KEY` set, the backend automatically selects the V2 Chat Completions endpoint and the `sarvam-105b` model. You can optionally set `OPENAI_MODEL=sarvam-105b-conversations` to use the conversational variant. Explicit `OPENAI_BASE_URL` and `OPENAI_API_MODE` values override the defaults. The legacy `OPENAI_API_KEY` setting remains supported for compatibility.
 
-Use V2 for new integrations. Do not use the legacy `/v1/chat/completions` path. The adapter constructs the endpoint from the configured base URL, so do not append `/chat/completions` to `OPENAI_BASE_URL`.
+The adapter sends requests to `https://api.sarvam.ai/v2/chat/completions` using Bearer authentication. Use V2 for new integrations; do not append `/chat/completions` to `OPENAI_BASE_URL`.
 
 Official references:
 - [Sarvam Chat Completions](https://docs.sarvam.ai/api/token-factory/chat-completions)
