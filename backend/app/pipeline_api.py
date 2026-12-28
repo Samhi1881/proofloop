@@ -1,6 +1,7 @@
 import json
 import os
 import sqlite3
+import time
 from datetime import datetime, timezone
 from uuid import uuid4
 from fastapi import APIRouter, HTTPException
@@ -37,6 +38,56 @@ class ReviewCreate(BaseModel):
     notes: str = Field(default="", max_length=3000)
 class ModelChoice(BaseModel):
     model: str | None = Field(default=None, max_length=160)
+
+class QuickCheckCreate(BaseModel):
+    question: str = Field(min_length=8, max_length=4000)
+    language: str = Field(default="English", max_length=120)
+
+@router.post("/checks", status_code=201)
+async def create_quick_check(payload: QuickCheckCreate):
+    """Run one user question through the target model and the evidence verifier."""
+    model = require_provider()
+    experiment_id = f"CHK-{uuid4().hex[:10].upper()}"
+    question_id = f"QUE-{uuid4().hex[:10].upper()}"
+    run_id = f"RUN-{uuid4().hex[:10].upper()}"
+    timestamp = now()
+    with connection() as db:
+        db.execute("""INSERT INTO experiments
+            (id,name,language_profile,target_provider,target_model,question_count,repetitions,status,created_at)
+            VALUES (?,?,?,?,?,?,?,?,?)""",
+            (experiment_id, "Quick check", payload.language, "openai-compatible", model, 1, 1, "CONFIGURED", timestamp))
+        db.execute("""INSERT INTO questions
+            (id,experiment_id,question_text,language_profile,challenge_type,difficulty,expected_answer,status,created_at)
+            VALUES (?,?,?,?,?,?,?,?,?)""",
+            (question_id, experiment_id, payload.question, payload.language, "USER_QUESTION", "UNRATED",
+             "Evidence-based assessment; do not assume the claim is true.", "APPROVED", timestamp))
+    started = time.perf_counter()
+    try:
+        answer, usage = await chat_completion([
+            {"role":"system","content":"Answer the user's question clearly and carefully. Distinguish established facts from uncertainty. Do not fabricate sources or citations. If you are unsure, say so."},
+            {"role":"user","content":payload.question}
+        ], model, 0.2)
+    except HTTPException:
+        with connection() as db:
+            db.execute("UPDATE experiments SET status='MODEL_CALL_FAILED' WHERE id=?",(experiment_id,))
+        raise
+    latency = int((time.perf_counter() - started) * 1000)
+    with connection() as db:
+        db.execute("""INSERT INTO model_runs
+            (id,experiment_id,question_id,repetition,provider,model,prompt,response,latency_ms,
+             prompt_tokens,completion_tokens,status,error_code,created_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (run_id,experiment_id,question_id,1,"openai-compatible",model,payload.question,answer,latency,
+             usage.get("prompt_tokens"),usage.get("completion_tokens"),"SUCCEEDED",None,now()))
+        db.execute("UPDATE experiments SET status='MODEL_RUNS_COMPLETE' WHERE id=?",(experiment_id,))
+    verification = await verify_run(run_id)
+    return {"experiment_id":experiment_id,"question_id":question_id,"run_id":run_id,
+        "question":payload.question,"answer":answer,"latency_ms":latency,
+        "claims":verification["claims"],"claim_count":verification["claim_count"],
+        "verification_status":verification["status"],"verifier_model":verification["model"],
+        "verifier_independence":verification["verifier_independence"],
+        "retriever":verification["retriever"]}
+
 
 @router.post("/evidence", status_code=201)
 def add_evidence(payload: EvidenceCreate):
