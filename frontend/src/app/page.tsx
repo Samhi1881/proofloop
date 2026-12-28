@@ -41,6 +41,7 @@ export default function Home() {
   const [retestResult, setRetestResult] = useState('');
 
   useEffect(() => {
+    fetch('http://localhost:8000/api/v1/languages').then(r => r.ok ? r.json() : {items:[]}).then(data => setLanguageRegistry(data.items ?? [])).catch(() => setLanguageRegistry([]));
     fetch('http://localhost:8000/api/v1/experiments')
       .then(response => { if (!response.ok) throw new Error('API unavailable'); return response.json(); })
       .then(async data => {
