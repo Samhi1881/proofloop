@@ -140,9 +140,9 @@ async def verify_run(run_id: str):
             break
     results=[]
     for entry in unique_claims:
-       if not isinstance(entry,dict) or not isinstance(entry.get("claim_text"),str): continue
-        claim_text=entry["claim_text"].strip()
-        if len(claim_text)<5: continue
+        claim_text=entry["claim_text"]
+        if len(claim_text)<12:
+            continue
         claim_id="CLM-"+uuid4().hex[:10].upper()
         with connection() as db:
             db.execute("""INSERT INTO claims (id,run_id,experiment_id,claim_text,language,entities_json,extraction_confidence,created_at)
