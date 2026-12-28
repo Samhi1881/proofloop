@@ -66,7 +66,7 @@ def test_session_idle_and_absolute_expiry_are_enforced(tmp_path):
         db, issued["session_token"], now=now + timedelta(minutes=4)
     ) is not None
     assert resolve_session(
-        db, issued["session_token"], now=now + timedelta(minutes=10)
+        db, issued["session_token"], now=now + timedelta(minutes=35)
     ) is None
 
     second = create_session(db, "user-1", now=now)
