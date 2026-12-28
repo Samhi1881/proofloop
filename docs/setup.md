@@ -47,7 +47,7 @@ Copy `backend/.env.example` to `backend/.env` and configure `OPENAI_API_KEY`, `O
 
 - Retrieval is BM25 over curated, user-provided passages. Dense multilingual embeddings, cross-encoder reranking, web crawling, PDF ingestion and adaptive retrieval are not implemented yet.
 - The verifier is an LLM-assisted assessment conditioned on retrieved evidence. It is not an independently validated NLI model, and human review remains necessary.
-- The optional `PROOFLOOP_VERIFIER_MODEL` can select a separate model for claim verification and retesting. If omitted, the configured default model is used.
+- Set `PROOFLOOP_VERIFIER_MODEL` to a model identifier different from the target model. Claim verification can run with the default model but is explicitly labelled as same-model when applicable; independent retesting refuses to proceed unless a distinct evaluator model is configured or explicitly supplied.
 - The current API is intended for local research use. It does not yet provide user authentication, multi-tenant isolation, production rate limiting or a production secrets manager. Do not expose it publicly with sensitive data.
 - Language profiles are labels, not proof of language identification or measured multilingual performance. Report a language as evaluated only after a documented human-reviewed test set exists.
 
