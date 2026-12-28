@@ -59,5 +59,9 @@ def test_workspace_root_queries_never_return_another_workspaces_data(tmp_path):
     assert get_workspace_experiment(db, "u2", "w2", "exp-2")["id"] == "exp-2"
     assert [row["id"] for row in list_workspace_experiments(db, "u1", "w1")] == ["exp-1"]
 
-    assert get_workspace_experiment(db, "u2", "w1", "exp-1") is None
+    try:
+        get_workspace_experiment(db, "u2", "w1", "exp-1")
+        assert False, "A user without workspace membership must not query that workspace."
+    except PermissionError:
+        pass
     db.close()
