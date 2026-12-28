@@ -19,6 +19,8 @@ jobs:
           python-version: "3.11"
       - run: pip install -r requirements-dev.txt
       - run: pytest -q
+      - name: Benchmark evaluator tests
+        run: pytest -q ../research/benchmark
 
   frontend-build:
     runs-on: ubuntu-latest
