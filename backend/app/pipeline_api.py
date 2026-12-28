@@ -125,9 +125,11 @@ def evidence_list():
     return {"items": items, "count": len(items)}
 
 @router.get("/evidence/search")
-def evidence_search(q: str, limit: int = 5):
+def evidence_search(q: str, limit: int = 5, language: str | None = None):
     if len(q.strip()) < 2 or limit < 1 or limit > 20: raise HTTPException(status_code=422, detail="Query must have 2+ characters; limit 1–20.")
-    with connection() as db: items = reliability.retrieve_bm25(db, q, limit)
+    if language is not None and (not language.strip() or len(language) > 80):
+        raise HTTPException(status_code=422, detail="Language filter must contain 1–80 characters.")
+    with connection() as db: items = reliability.retrieve_bm25(db, q, limit, language)
     return {"items": items, "count": len(items), "retriever": "BM25 + character trigrams", "limitation": "Character overlap can tolerate some same-script spelling variation; this is not semantic retrieval, transliteration, or cross-script multilingual retrieval."}
 
 @router.post("/model-runs/{run_id}/verify", status_code=201)
@@ -175,7 +177,7 @@ async def verify_run(run_id: str):
                 VALUES (?,?,?,?,?,?,?,?)""",(claim_id,run_id,run["experiment_id"],claim_text,str(entry.get("language","unknown"))[:80],
                 json.dumps(entry.get("entities",[]) if isinstance(entry.get("entities",[]),list) else []),
                 entry.get("confidence") if isinstance(entry.get("confidence"),(int,float)) else None,now()))
-            evidence=reliability.retrieve_bm25(db,claim_text,5)
+            evidence=reliability.retrieve_bm25(db,claim_text,5,str(entry.get("language","unknown"))[:80])
             for rank,item in enumerate(evidence,1):
                 db.execute("INSERT INTO claim_evidence (id,claim_id,passage_id,rank,score,created_at) VALUES (?,?,?,?,?,?)",
                     ("CE-"+uuid4().hex[:10].upper(),claim_id,item["passage_id"],rank,item["score"],now()))
