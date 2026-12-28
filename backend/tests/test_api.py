@@ -206,6 +206,14 @@ def test_definitive_verdict_without_cited_evidence_is_downgraded(tmp_path, monke
         assert "did not cite" in claim["rationale"]
 
 
+def test_claim_near_duplicate_detection_preserves_polarity():
+    from app.reliability import claim_is_duplicate
+    existing = ["Regular handwashing with soap reduces the spread of infection."]
+    assert claim_is_duplicate("Regular handwashing with soap reduces spread of infection.", existing)
+    assert not claim_is_duplicate("Regular handwashing with soap does not reduce the spread of infection.", existing)
+    assert not claim_is_duplicate("Using clean water helps prevent infection.", existing)
+
+
 def test_claim_pipeline_with_mocked_model(tmp_path, monkeypatch):
     from app import pipeline_api
     monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "pipeline-test.db")
@@ -239,6 +247,7 @@ def test_claim_pipeline_with_mocked_model(tmp_path, monkeypatch):
         verified = client.post("/api/v1/model-runs/RUN-TEST/verify")
         assert verified.status_code == 201
         assert verified.json()["claim_count"] == 1
+        assert verified.json()["claims"][0]["source_quote"] == "The capital of France is Lyon."
         with main.connection() as db:
             stored_claim = db.execute("SELECT response_start,response_end FROM claims WHERE id=?",
                 (verified.json()["claims"][0]["claim_id"],)).fetchone()
