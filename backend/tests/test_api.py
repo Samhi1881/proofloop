@@ -150,6 +150,7 @@ def test_claim_pipeline_with_mocked_model(tmp_path, monkeypatch):
         verified = client.post("/api/v1/model-runs/RUN-TEST/verify")
         assert verified.status_code == 201
         assert verified.json()["claim_count"] == 1
+        assert verified.json()["retriever"] == "BM25 + character trigrams"
         verification_id = verified.json()["claims"][0]["verification_id"]
         review = client.post(f"/api/v1/verifications/{verification_id}/review", json={"decision":"CONFIRMED","reviewer_label":"test-reviewer","notes":"Confirmed against provided source."})
         assert review.status_code == 201
