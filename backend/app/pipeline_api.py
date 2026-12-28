@@ -115,7 +115,16 @@ def claims_for_experiment(experiment_id: str):
     with connection() as db:
         rows=db.execute("""SELECT c.*,v.id AS verification_id,v.verdict,v.rationale,v.confidence,v.status AS review_status
             FROM claims c LEFT JOIN verifications v ON v.claim_id=c.id WHERE c.experiment_id=? ORDER BY c.created_at DESC""",(experiment_id,)).fetchall()
-    return {"items":[dict(row) for row in rows],"count":len(rows)}
+        items=[]
+        for row in rows:
+            item=dict(row)
+            evidence=db.execute("""SELECT p.id AS passage_id,p.text,p.source_id,p.rank,p.score,
+                s.title,s.source_url,s.publisher,s.language FROM claim_evidence p
+                JOIN evidence_passages e ON e.id=p.passage_id JOIN evidence_sources s ON s.id=e.source_id
+                WHERE p.claim_id=? ORDER BY p.rank""",(row["id"],)).fetchall()
+            item["evidence"]=[dict(entry) for entry in evidence]
+            items.append(item)
+    return {"items":items,"count":len(items)}
 
 @router.post("/verifications/{verification_id}/review",status_code=201)
 def review_claim(verification_id: str,payload: ReviewCreate):
