@@ -64,6 +64,19 @@ def test_evidence_ingest_and_bm25_search(tmp_path, monkeypatch):
         assert search.json()["items"][0]["title"] == "Official sample source"
 
 
+def test_evidence_search_drops_weak_fuzzy_only_matches(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "weak-fuzzy-test.db")
+    with TestClient(main.app) as client:
+        added = client.post("/api/v1/evidence", json={
+            "title": "Unrelated source",
+            "text": "Mountain ecosystems contain diverse plants, animals, and geological formations."
+        })
+        assert added.status_code == 201
+        result = client.get("/api/v1/evidence/search", params={"q": "zzqxvjk"})
+        assert result.status_code == 200
+        assert result.json()["count"] == 0
+
+
 def test_evidence_search_tokenizes_non_latin_scripts(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "unicode-evidence-test.db")
     with TestClient(main.app) as client:
