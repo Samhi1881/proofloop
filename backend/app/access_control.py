@@ -222,3 +222,61 @@ def require_workspace_role(db, user_id, workspace_id, allowed_roles):
     if membership is None or membership["role"] not in allowed:
         raise PermissionError("An active workspace membership with the required role is required.")
     return membership
+
+
+
+_SENSITIVE_AUDIT_KEYS = {
+    "password", "password_hash", "token", "session_token", "csrf_token",
+    "authorization", "cookie", "secret", "api_key", "access_token",
+    "refresh_token", "credential",
+}
+
+
+def _reject_sensitive_audit_values(value, path="metadata"):
+    if isinstance(value, dict):
+        for key, nested in value.items():
+            normalized = str(key).casefold().replace("-", "_")
+            if normalized in _SENSITIVE_AUDIT_KEYS:
+                raise ValueError(f"Sensitive audit metadata field is not allowed: {path}.{key}")
+            _reject_sensitive_audit_values(nested, f"{path}.{key}")
+    elif isinstance(value, (list, tuple)):
+        for index, nested in enumerate(value):
+            _reject_sensitive_audit_values(nested, f"{path}[{index}]")
+    elif value is not None and not isinstance(value, (str, int, float, bool)):
+        raise ValueError(f"Audit metadata must contain JSON-compatible values: {path}")
+
+
+def record_audit_event(db, event_type, *, actor_user_id=None, workspace_id=None,
+                       resource_type="", resource_id="", metadata=None, now=None):
+    """Append a bounded audit event while rejecting credential-bearing metadata."""
+    import json
+    import re
+
+    if not isinstance(event_type, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{1,79}", event_type):
+        raise ValueError("Audit event type must be a stable uppercase identifier.")
+    if not isinstance(resource_type, str) or len(resource_type) > 80:
+        raise ValueError("Audit resource type must be a string of at most 80 characters.")
+    if not isinstance(resource_id, str) or len(resource_id) > 160:
+        raise ValueError("Audit resource ID must be a string of at most 160 characters.")
+    if metadata is None:
+        metadata = {}
+    if not isinstance(metadata, dict):
+        raise ValueError("Audit metadata must be a JSON object.")
+    _reject_sensitive_audit_values(metadata)
+    try:
+        encoded = json.dumps(metadata, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Audit metadata must be finite, JSON-serializable data.") from exc
+    if len(encoded.encode("utf-8")) > 16_384:
+        raise ValueError("Audit metadata exceeds the 16 KiB limit.")
+
+    event_id = str(uuid4())
+    db.execute(
+        """INSERT INTO audit_events
+        (id, workspace_id, actor_user_id, event_type, resource_type,
+         resource_id, metadata_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (event_id, workspace_id, actor_user_id, event_type,
+         resource_type, resource_id, encoded, _iso(_utc_now(now))),
+    )
+    return event_id
