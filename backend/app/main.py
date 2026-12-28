@@ -32,7 +32,67 @@ BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.sarvam.ai/v2" if IS_SARVAM 
 DEFAULT_MODEL = os.getenv("OPENAI_MODEL", "sarvam-105b" if IS_SARVAM else "")
 API_MODE = os.getenv("OPENAI_API_MODE", "chat_completions" if IS_SARVAM else "responses").strip().lower()
 
+class RequestBodyLimitMiddleware:
+    """Bound request buffering before JSON parsing; protects every API route."""
+
+    def __init__(self, app, max_bytes: int = 1_048_576):
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        content_length = next(
+            (value for key, value in scope.get("headers", []) if key.lower() == b"content-length"),
+            None,
+        )
+        if content_length is not None:
+            try:
+                if int(content_length) > self.max_bytes:
+                    await self._reject(send)
+                    return
+            except ValueError:
+                pass
+
+        body = bytearray()
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            if message["type"] != "http.request":
+                continue
+            body.extend(message.get("body", b""))
+            if len(body) > self.max_bytes:
+                await self._reject(send)
+                return
+            if not message.get("more_body", False):
+                break
+
+        replayed = False
+
+        async def replay_body():
+            nonlocal replayed
+            if replayed:
+                return {"type": "http.disconnect"}
+            replayed = True
+            return {"type": "http.request", "body": bytes(body), "more_body": False}
+
+        await self.app(scope, replay_body, send)
+
+    async def _reject(self, send):
+        payload = b'{"detail":"Request body exceeds the 1 MiB limit."}'
+        await send({"type": "http.response.start", "status": 413, "headers": [
+            (b"content-type", b"application/json"),
+            (b"content-length", str(len(payload)).encode("ascii")),
+            (b"cache-control", b"no-store"),
+        ]})
+        await send({"type": "http.response.body", "body": payload})
+
+
 app = FastAPI(title="ProofLoop API", version="0.2.0", description="Evidence-grounded multilingual GenAI reliability experiments")
+app.add_middleware(RequestBodyLimitMiddleware, max_bytes=1_048_576)
 
 
 def configured_cors_origins(value: str | None = None) -> list[str]:
@@ -97,6 +157,12 @@ class ExperimentCreate(BaseModel):
     target_model: str = Field(default="", max_length=160)
     question_count: int = Field(default=5, ge=5, le=100)
     repetitions: int = Field(default=3, ge=1, le=10)
+
+    @model_validator(mode="after")
+    def bound_provider_calls(self):
+        if self.question_count * self.repetitions > 100:
+            raise ValueError("An experiment is limited to 100 target-model calls; reduce question_count or repetitions.")
+        return self
 
 
 class QuestionUpdate(BaseModel):
