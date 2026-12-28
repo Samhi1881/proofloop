@@ -620,3 +620,26 @@ def test_sqlite_connections_enable_foreign_keys_and_busy_timeout(tmp_path, monke
     with main.connection() as db:
         assert db.execute("PRAGMA foreign_keys").fetchone()[0] == 1
         assert db.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
+
+
+
+def test_request_body_limit_rejects_oversized_payload():
+    with TestClient(main.app) as client:
+        response = client.post("/api/v1/experiments", content=b"x" * (1_048_577),
+                               headers={"Content-Type": "application/json"})
+        assert response.status_code == 413
+        assert "1 MiB" in response.json()["detail"]
+
+
+def test_experiment_bounds_total_target_model_calls():
+    with TestClient(main.app) as client:
+        too_many = client.post("/api/v1/experiments", json={
+            "name": "Excessive call budget", "question_count": 100, "repetitions": 2
+        })
+        assert too_many.status_code == 422
+        assert "limited to 100 target-model calls" in too_many.text
+
+        maximum = client.post("/api/v1/experiments", json={
+            "name": "Maximum allowed call budget", "question_count": 10, "repetitions": 10
+        })
+        assert maximum.status_code == 201
