@@ -31,3 +31,26 @@ def test_verification_dataset_rejects_unknown_label(tmp_path):
         assert False, "Expected invalid label to be rejected"
     except ValueError as error:
         assert "gold_verdict" in str(error)
+
+
+def test_verification_metrics_report_abstention_and_selective_accuracy():
+    cases = [
+        {"claim":"A", "evidence":"E", "gold_verdict":"SUPPORTED", "predicted_verdict":"SUPPORTED"},
+        {"claim":"B", "evidence":"E", "gold_verdict":"CONTRADICTED", "predicted_verdict":"INSUFFICIENT_EVIDENCE"},
+        {"claim":"C", "evidence":"E", "gold_verdict":"INSUFFICIENT_EVIDENCE", "predicted_verdict":"SUPPORTED"},
+        {"claim":"D", "evidence":"E", "gold_verdict":"INSUFFICIENT_EVIDENCE", "predicted_verdict":"INSUFFICIENT_EVIDENCE"}
+    ]
+    result = score(cases)
+    assert result["decision_coverage"] == 0.5
+    assert result["selective_accuracy"] == 0.5
+    assert result["false_definitive_rate_on_insufficient_evidence"] == 0.25
+
+
+def test_verification_metrics_handle_all_abstentions():
+    cases = [
+        {"claim":"A", "evidence":"E", "gold_verdict":"SUPPORTED", "predicted_verdict":"INSUFFICIENT_EVIDENCE"},
+        {"claim":"B", "evidence":"E", "gold_verdict":"CONTRADICTED", "predicted_verdict":"INSUFFICIENT_EVIDENCE"}
+    ]
+    result = score(cases)
+    assert result["decision_coverage"] == 0.0
+    assert result["selective_accuracy"] is None
