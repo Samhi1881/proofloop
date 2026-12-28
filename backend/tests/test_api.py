@@ -244,6 +244,10 @@ def test_claim_pipeline_with_mocked_model(tmp_path, monkeypatch):
                 (verified.json()["claims"][0]["claim_id"],)).fetchone()
         assert stored_claim["response_start"] == 0
         assert stored_claim["response_end"] == len("The capital of France is Lyon.")
+        listed = client.get(f"/api/v1/experiments/{experiment['id']}/claims")
+        assert listed.status_code == 200
+        assert listed.json()["items"][0]["source_quote"] == "The capital of France is Lyon."
+        assert "original_response" not in listed.json()["items"][0]
         assert verified.json()["retriever"] == "BM25 + character trigrams"
         verification_id = verified.json()["claims"][0]["verification_id"]
         review = client.post(f"/api/v1/verifications/{verification_id}/review", json={"decision":"CONFIRMED","reviewer_label":"test-reviewer","notes":"Confirmed against provided source."})
