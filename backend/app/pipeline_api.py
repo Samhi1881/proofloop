@@ -448,6 +448,72 @@ def export_adjudicated_verification_dataset():
         ]
     }
 
+@router.get("/evaluations/annotation-agreement")
+def annotation_agreement(experiment_id: str | None = None):
+    """Measure first/second reviewer agreement on comparable adjudication labels."""
+    query = """
+        SELECT v.id AS verification_id, c.experiment_id, h.reviewer_label, h.decision
+        FROM verifications v
+        JOIN claims c ON c.id=v.claim_id
+        JOIN human_reviews h ON h.verification_id=v.id
+        WHERE h.decision IN ('CONFIRMED', 'INSUFFICIENT_EVIDENCE')
+    """
+    params = ()
+    if experiment_id:
+        query += " AND c.experiment_id=?"
+        params = (experiment_id,)
+    query += " ORDER BY v.id, h.created_at, h.id"
+    with connection() as db:
+        rows = db.execute(query, params).fetchall()
+
+    grouped = {}
+    for row in rows:
+        grouped.setdefault(row["verification_id"], []).append(dict(row))
+    labels = ("CONTRADICTED", "INSUFFICIENT_EVIDENCE")
+    pairs = []
+    excluded = {"not_double_reviewed": 0, "unsupported_decision": 0, "duplicate_reviewer": 0}
+    for verification_id, reviews in grouped.items():
+        if len(reviews) < 2:
+            excluded["not_double_reviewed"] += 1
+            continue
+        first, second = reviews[0], reviews[1]
+        if first["reviewer_label"].casefold() == second["reviewer_label"].casefold():
+            excluded["duplicate_reviewer"] += 1
+            continue
+        mapping = {"CONFIRMED": "CONTRADICTED", "INSUFFICIENT_EVIDENCE": "INSUFFICIENT_EVIDENCE"}
+        if first["decision"] not in mapping or second["decision"] not in mapping:
+            excluded["unsupported_decision"] += 1
+            continue
+        pairs.append((mapping[first["decision"]], mapping[second["decision"]]))
+
+    count = len(pairs)
+    matrix = {a: {b: 0 for b in labels} for a in labels}
+    for left, right in pairs:
+        matrix[left][right] += 1
+    if count:
+        observed = sum(matrix[label][label] for label in labels) / count
+        left_counts = {label: sum(matrix[label].values()) for label in labels}
+        right_counts = {label: sum(matrix[other][label] for other in labels) for label in labels}
+        expected = sum(left_counts[label] * right_counts[label] for label in labels) / (count * count)
+        kappa = (observed - expected) / (1 - expected) if expected < 1 else None
+    else:
+        observed = None
+        kappa = None
+    return {
+        "experiment_id": experiment_id,
+        "double_annotated_case_count": count,
+        "observed_agreement": round(observed, 4) if observed is not None else None,
+        "cohen_kappa": round(kappa, 4) if kappa is not None else None,
+        "confusion_matrix_reviewer_1_rows_reviewer_2_columns": matrix,
+        "excluded": excluded,
+        "limitations": [
+            "Agreement is calculated from the first two distinct reviewer labels; a third reviewer resolves adjudication but is not included in the pairwise agreement statistic.",
+            "OVERTURNED and UNCLEAR decisions are excluded because they are not equivalent to a supported factual claim label.",
+            "Reviewer labels are self-reported and are not authenticated identities."
+        ]
+    }
+
+
 @router.get("/failure-cards")
 def failure_cards():
     with connection() as db:
