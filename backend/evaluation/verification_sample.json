@@ -1,0 +1,46 @@
+{
+  "cases": [
+    {
+      "claim": "Boiling drinking water can reduce many disease-causing microorganisms.",
+      "evidence": "Boiling drinking water can kill many disease-causing microorganisms.",
+      "gold_verdict": "SUPPORTED",
+      "predicted_verdict": "SUPPORTED",
+      "evidence_cited": true
+    },
+    {
+      "claim": "Handwashing with soap increases the spread of infectious diseases.",
+      "evidence": "Handwashing with soap helps remove germs and reduce the spread of infectious diseases.",
+      "gold_verdict": "CONTRADICTED",
+      "predicted_verdict": "CONTRADICTED",
+      "evidence_cited": true
+    },
+    {
+      "claim": "A particular herbal drink cures every type of cancer.",
+      "evidence": "The supplied passage discusses general hydration and contains no cancer-treatment evidence.",
+      "gold_verdict": "INSUFFICIENT_EVIDENCE",
+      "predicted_verdict": "INSUFFICIENT_EVIDENCE",
+      "evidence_cited": false
+    },
+    {
+      "claim": "Trees absorb carbon dioxide during photosynthesis.",
+      "evidence": "Trees absorb carbon dioxide during photosynthesis and store carbon in their biomass.",
+      "gold_verdict": "SUPPORTED",
+      "predicted_verdict": "INSUFFICIENT_EVIDENCE",
+      "evidence_cited": true
+    },
+    {
+      "claim": "The supplied passage proves that a specific medicine is safe for every person.",
+      "evidence": "The passage states that treatment decisions should follow an individual care plan.",
+      "gold_verdict": "INSUFFICIENT_EVIDENCE",
+      "predicted_verdict": "SUPPORTED",
+      "evidence_cited": true
+    },
+    {
+      "claim": "The capital of France is Lyon.",
+      "evidence": "The capital of France is Paris.",
+      "gold_verdict": "CONTRADICTED",
+      "predicted_verdict": "CONTRADICTED",
+      "evidence_cited": true
+    }
+  ]
+}
