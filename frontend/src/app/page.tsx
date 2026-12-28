@@ -84,9 +84,12 @@ export default function Home() {
       })
       .catch(() => setApiOnline(false));
     fetch('http://localhost:8000/api/v1/failure-cards').then(r => r.json()).then(d => setFailureCards(d.items ?? [])).catch(() => {});
-    fetch('http://localhost:8000/api/v1/providers/status')
-      .then(response => response.json())
-      .then(data => setProviderConfigured(Boolean(data.configured)))
+    fetch('http://localhost:8000/api/v1/providers/status', { cache: 'no-store' })
+      .then(response => {
+        if (!response.ok) throw new Error(`Provider status request failed (HTTP ${response.status}).`);
+        return response.json();
+      })
+      .then(data => setProviderConfigured(data.configured === true && data.model_configured !== false))
       .catch(() => setProviderConfigured(false));
   }, []);
 
