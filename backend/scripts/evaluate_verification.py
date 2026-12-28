@@ -53,11 +53,19 @@ def score(cases):
     total = len(cases)
     accuracy = sum(matrix[label][label] for label in LABELS) / total
     cited = sum(1 for case in cases if case.get("evidence_cited", False))
+    decisive = [case for case in cases if case["predicted_verdict"] != "INSUFFICIENT_EVIDENCE"]
+    selective_correct = sum(1 for case in decisive if case["gold_verdict"] == case["predicted_verdict"])
+    false_definitive = sum(1 for case in cases
+        if case["gold_verdict"] == "INSUFFICIENT_EVIDENCE"
+        and case["predicted_verdict"] != "INSUFFICIENT_EVIDENCE")
     return {
         "case_count": total,
         "accuracy": round(accuracy, 4),
         "macro_f1": round(sum(f1_values) / len(f1_values), 4),
         "evidence_citation_rate": round(cited / total, 4),
+        "decision_coverage": round(len(decisive) / total, 4),
+        "selective_accuracy": round(selective_correct / len(decisive), 4) if decisive else None,
+        "false_definitive_rate_on_insufficient_evidence": round(false_definitive / total, 4),
         "confusion_matrix_gold_rows_predicted_columns": matrix,
         "per_class": per_class
     }
