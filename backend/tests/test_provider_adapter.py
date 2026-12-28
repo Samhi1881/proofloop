@@ -98,3 +98,68 @@ def test_openai_compatible_provider_remains_supported(tmp_path, monkeypatch):
         assert created.status_code == 201
         assert created.json()["target_provider"] == "openai-compatible"
         assert created.json()["target_model"] == "test-openai-model"
+
+
+
+def test_quick_check_persists_target_response_and_evidence_verification(tmp_path, monkeypatch):
+    from app import pipeline_api
+
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "quick-check-e2e.db")
+    monkeypatch.setattr(main, "API_KEY", "test-provider-key")
+    monkeypatch.setattr(main, "DEFAULT_MODEL", "sarvam-105b")
+    monkeypatch.setattr(main, "IS_SARVAM", True)
+    passage_id = None
+    calls = []
+
+    async def fake_completion(messages, model, temperature=0.2, **kwargs):
+        nonlocal passage_id
+        calls.append({"model": model, "messages": messages})
+        system_text = messages[0]["content"]
+        if "Extract at most 8" in messages[-1]["content"]:
+            return ('{"claims":[{"claim_text":"The capital of France is Paris.",'
+                    '"source_quote":"The capital of France is Paris.",'
+                    '"language":"English","entities":["France","Paris"],"confidence":0.99}]}'), {}
+        if "Evidence-constrained verifier" in system_text:
+            assert passage_id is not None
+            return ('{"verdict":"SUPPORTED","rationale":"The cited passage directly states that Paris is the capital of France.",'
+                    '"confidence":0.98,"evidence_ids":["' + passage_id + '"]}'), {}
+        return "The capital of France is Paris.", {"prompt_tokens": 10, "completion_tokens": 7}
+
+    monkeypatch.setattr(pipeline_api, "chat_completion", fake_completion)
+
+    with TestClient(main.app) as client:
+        evidence = client.post("/api/v1/evidence", json={
+            "title": "France official facts",
+            "publisher": "Test reference",
+            "language": "English",
+            "text": "The capital of France is Paris. Paris is the seat of the French government."
+        })
+        assert evidence.status_code == 201
+        with main.connection() as db:
+            passage = db.execute("SELECT id FROM evidence_passages LIMIT 1").fetchone()
+            passage_id = passage["id"]
+
+        checked = client.post("/api/v1/checks", json={
+            "question": "What is the capital of France?",
+            "language": "English"
+        })
+        assert checked.status_code == 201, checked.text
+        payload = checked.json()
+        assert payload["answer"] == "The capital of France is Paris."
+        assert payload["claim_count"] == 1
+        assert payload["claims"][0]["verdict"] == "SUPPORTED"
+        assert payload["claims"][0]["evidence"][0]["passage_id"] == passage_id
+        assert payload["verifier_independence"] == "SAME_MODEL_AS_TARGET"
+        assert len(calls) == 3
+
+        with main.connection() as db:
+            saved_run = db.execute("SELECT provider, model, response, status FROM model_runs WHERE id = ?", (payload["run_id"],)).fetchone()
+            saved_claim = db.execute("SELECT claim_text FROM claims WHERE run_id = ?", (payload["run_id"],)).fetchone()
+            saved_verification = db.execute("SELECT verdict, evidence_ids_json FROM verifications WHERE id = ?", (payload["claims"][0]["verification_id"],)).fetchone()
+        assert saved_run["provider"] == "sarvam"
+        assert saved_run["model"] == "sarvam-105b"
+        assert saved_run["response"] == payload["answer"]
+        assert saved_run["status"] == "SUCCEEDED"
+        assert saved_claim["claim_text"] == "The capital of France is Paris."
+        assert saved_verification["verdict"] == "SUPPORTED"
+        assert passage_id in saved_verification["evidence_ids_json"]
