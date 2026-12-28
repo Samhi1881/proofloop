@@ -35,6 +35,8 @@ export default function Home() {
   const [evidenceTitle, setEvidenceTitle] = useState('');
   const [evidenceText, setEvidenceText] = useState('');
   const [evidenceUrl, setEvidenceUrl] = useState('');
+  const [correctionDraft, setCorrectionDraft] = useState<{id:string;response:string}|null>(null);
+  const [retestResult, setRetestResult] = useState('');
 
   useEffect(() => {
     fetch('http://localhost:8000/api/v1/experiments')
@@ -126,8 +128,23 @@ export default function Home() {
       const response = await fetch(`http://localhost:8000/api/v1/failure-cards/${cardId}/correct`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Correction failed');
-      setNotice(`Correction drafted: ${data.correction_id}. Retest is available through the API.`);
+      setCorrectionDraft({ id: data.correction_id, response: data.corrected_response });
+      setNotice(`Correction drafted: ${data.correction_id}. Review it before independent retesting.`);
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Correction failed.'); }
+  }
+
+  async function retestCorrection() {
+    if (!correctionDraft) return;
+    setBusy(true);
+    try {
+      const response = await fetch(`http://localhost:8000/api/v1/corrections/${correctionDraft.id}/retest`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'Retest failed');
+      setRetestResult(`Independent retest: ${data.verdict}. ${data.rationale}`);
+      const cards = await fetch('http://localhost:8000/api/v1/failure-cards');
+      if (cards.ok) { const latest = await cards.json(); setFailureCards(latest.items ?? []); }
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Retest failed.'); }
+    finally { setBusy(false); }
   }
 
   const metrics = [
@@ -201,6 +218,7 @@ export default function Home() {
             {claims.length===0 ? <p className="mt-6 text-xs text-slate-500">No extracted claims yet. Run an experiment after adding relevant evidence.</p> : claims.map(claim=><div key={claim.verification_id} className="mt-3 rounded-xl border border-white/10 bg-[#0b1828] p-3"><div className="text-xs leading-5">{claim.claim_text}</div><div className="mt-2 text-[10px] text-amber-300">{claim.verdict} · {claim.confidence===null?'confidence unavailable':`${Math.round(claim.confidence*100)}% model confidence`}</div><p className="mt-1 text-[11px] leading-5 text-slate-400">{claim.rationale}</p><div className="mt-3 flex flex-wrap gap-2"><button onClick={()=>reviewClaim(claim,'CONFIRMED')} className="rounded-md bg-rose-500/15 px-2.5 py-1.5 text-[10px] text-rose-200">Confirm failure</button><button onClick={()=>reviewClaim(claim,'OVERTURNED')} className="rounded-md border border-white/10 px-2.5 py-1.5 text-[10px] text-slate-300">Overturn</button><button onClick={()=>reviewClaim(claim,'UNCLEAR')} className="rounded-md border border-white/10 px-2.5 py-1.5 text-[10px] text-slate-300">Unclear</button></div></div>)}
           </section>
         </div>
+        {correctionDraft && <section className="mt-5 rounded-2xl border border-teal-400/20 bg-[#101e30] p-6"><h3 className="font-semibold">Correction review · {correctionDraft.id}</h3><p className="mt-3 whitespace-pre-wrap text-xs leading-6 text-slate-300">{correctionDraft.response}</p><button disabled={busy} onClick={retestCorrection} className="mt-4 rounded-lg bg-teal-400 px-4 py-2.5 text-xs font-bold text-[#05201f] disabled:opacity-40">Independently retest this correction</button>{retestResult&&<p className="mt-3 text-xs text-teal-200">{retestResult}</p>}</section>}
         <section className="mt-5 rounded-2xl border border-white/[.08] bg-[#101e30] p-6">
           <h3 className="font-semibold">Confirmed Failure Cards</h3>
           {failureCards.length===0 ? <p className="mt-4 text-xs text-slate-500">Failure Cards appear only after a human reviewer confirms a contradicted claim.</p> : failureCards.map(card=><div key={card.id} className="mt-3 flex flex-col justify-between gap-3 rounded-xl border border-white/10 bg-[#0b1828] p-4 md:flex-row md:items-center"><div><div className="text-xs font-semibold text-rose-200">{card.id} · {card.status}</div><p className="mt-1 text-xs text-slate-300">{card.claim_text}</p></div><button onClick={()=>correctCard(card.id)} className="rounded-lg bg-teal-400 px-3 py-2 text-xs font-bold text-[#05201f]">Draft evidence-based correction</button></div>)}
