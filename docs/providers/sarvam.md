@@ -20,15 +20,15 @@ Use `sarvam-105b` for the flagship reasoning model, or `sarvam-105b-conversation
 
 ## First live smoke test
 
-1. Start the backend.
-2. Check `GET /api/v1/providers/status` and confirm `configured: true`.
-3. Create an experiment with target model `sarvam-105b`.
-4. Generate one or more questions and approve at least one.
-5. Run the approved question.
-6. Confirm the run is saved with a successful status and non-empty response.
-7. Save the experiment ID and run ID for the demo log.
+Start the backend with the key in its server-side environment, then run:
 
-Do not claim the smoke test passed until a real response has been received and persisted. A configured provider status only confirms that environment variables are present; it does not validate the key, account access, model availability or billing. The status response also reports the selected provider and model.
+```bash
+python backend/scripts/smoke_sarvam.py
+```
+
+The script checks provider status, inserts a small local evidence fixture, calls the live target model through `POST /api/v1/checks`, and confirms that the model response, run metadata and extracted claims were persisted. It prints the experiment/run IDs, verifier identity and provisional verification status. It does not print credentials. Set `PROOFLOOP_API_URL` if the API is not at `http://127.0.0.1:8000`.
+
+Do not claim the smoke test passed until this script completes successfully against a real Sarvam account. A configured provider status only confirms that environment variables are present; it does not validate the key, account access, model availability or billing. The status response also reports the selected provider and model.
 
 ## Troubleshooting
 
