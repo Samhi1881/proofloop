@@ -14,7 +14,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator, model_validator
-from . import reliability
+from . import reliability, access_control
 from .language_registry import get_registry
 
 # Load the repository-root .env first so the existing SARVAM_API_KEY works.
@@ -264,6 +264,7 @@ def initialize_database():
             created_at TEXT NOT NULL, reviewed_at TEXT
         )""")
         reliability.ensure_schema(db)
+        access_control.ensure_schema(db)
 
 
 def serialize(row: sqlite3.Row) -> dict:
