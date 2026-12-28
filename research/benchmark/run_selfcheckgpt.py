@@ -67,7 +67,7 @@ def main():
     args = parser.parse_args()
     rows = [json.loads(line) for line in Path(args.input).read_text(encoding="utf-8").splitlines() if line.strip()]
     results = scoreRows(rows, args.method, args.device)
-    Path(args.output).write_text("".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in results), encoding="utf-8")
+    Path(args.output).write_text("".join(json.dumps(row, ensure_ascii=False) + chr(10) for row in results), encoding="utf-8")
     print(json.dumps({"method": "selfcheckgpt_" + args.method, "scored_examples": len(results), "output": args.output}, indent=2))
 
 
