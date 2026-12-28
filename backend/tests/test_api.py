@@ -559,3 +559,7 @@ def test_adjudicated_dataset_export_includes_valid_third_reviewer_decision(tmp_p
         assert payload["count"] == 1
         assert payload["cases"][0]["gold_verdict"] == "CONTRADICTED"
         assert payload["cases"][0]["annotator_id"] == "reviewer-3"
+        metrics = client.get("/api/v1/experiments/EXP-THIRD/evaluation")
+        assert metrics.status_code == 200, metrics.text
+        assert metrics.json()["sample_size"] == 1
+        assert metrics.json()["denominators"]["tp"] == 1
