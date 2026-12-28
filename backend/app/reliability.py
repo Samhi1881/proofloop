@@ -153,7 +153,8 @@ def add_evidence(db, title: str, text: str, source_url: str = "",
 def claim_is_duplicate(candidate: str, existing: list[str], threshold: float = 0.88) -> bool:
     """Detect exact and near-identical claim repeats without merging polarity changes."""
     def terms(value):
-        return set(tokenise(value))
+        stop_words = {"a", "an", "the", "and", "or", "of", "to", "in", "on", "for", "with", "by", "from", "as", "at"}
+        return set(tokenise(value)) - stop_words
 
     candidate_terms = terms(candidate)
     if not candidate_terms:
