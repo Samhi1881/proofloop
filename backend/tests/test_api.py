@@ -589,3 +589,28 @@ def test_security_headers_are_present(tmp_path, monkeypatch):
         assert response.headers["x-frame-options"] == "DENY"
         assert response.headers["referrer-policy"] == "strict-origin-when-cross-origin"
         assert response.headers["permissions-policy"] == "camera=(), microphone=(), geolocation=()"
+
+
+def test_cors_origins_are_trimmed_deduplicated_and_explicit():
+    assert main.configured_cors_origins(" https://proofloop.example ,http://localhost:3000,https://proofloop.example/ ") == [
+        "https://proofloop.example",
+        "http://localhost:3000",
+    ]
+
+
+def test_cors_origins_reject_wildcard_and_invalid_paths():
+    import pytest
+
+    with pytest.raises(RuntimeError, match="Wildcard"):
+        main.configured_cors_origins("*")
+    with pytest.raises(RuntimeError, match="without a path"):
+        main.configured_cors_origins("https://proofloop.example/app")
+    with pytest.raises(RuntimeError, match="at least one"):
+        main.configured_cors_origins(" , ")
+
+
+def test_sqlite_connections_enable_foreign_keys_and_busy_timeout(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "sqlite-pragmas-test.db")
+    with main.connection() as db:
+        assert db.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+        assert db.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
