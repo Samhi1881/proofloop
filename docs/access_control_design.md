@@ -32,6 +32,8 @@ Use a single-workspace, multi-user model with explicit workspace membership rath
 
 ## Migration sequence
 
+Before planning a migration, run the read-only inventory from `backend/`: `python scripts/inspect_access_control.py /path/to/proofloop.db`. It reports table names, column names, foreign-key relationships, row counts, and ownership gaps without printing row contents or modifying the database. The inventory is a planning aid, not proof of tenant isolation.
+
 1. Back up SQLite and run schema inventory on a copy.
 2. Create users, workspaces, memberships, sessions, and audit-event tables.
 3. For a single-user migration, create one owner and workspace, then assign existing experiments and evidence to that workspace. Require an explicit operator decision for evidence that should not be retained or shared.
