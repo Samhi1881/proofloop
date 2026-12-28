@@ -107,3 +107,6 @@ The review API enforces this requirement server-side as well: a non-generic revi
 ### Two-reviewer consensus workflow
 
 Each verification accepts up to two reviews from distinct reviewer labels. The first review moves the case to `AWAITING_SECOND_REVIEW`; the same reviewer cannot submit twice. A second matching decision closes the case with that consensus label. Different decisions set `REVIEW_DISPUTED`; the system does not silently choose a winner. Only two-review consensus cases are included in the human verification dataset export. Reviewer labels remain self-reported and do not establish real-world identity. A disputed case currently requires an external adjudicator/process; it is not automatically resolved by ProofLoop.
+
+
+A disputed pair can receive one final review from a third, distinct reviewer. That decision closes the case as `ADJUDICATED_BY_THIRD_REVIEWER`; it is recorded separately from two-review consensus. A fourth review is rejected. The third reviewer is the final adjudicator in the exported benchmark case. Reviewer labels are still self-reported, so this workflow provides procedural separation, not identity authentication or a guarantee of unbiased adjudication.
