@@ -41,7 +41,15 @@ export default function Home() {
   useEffect(() => {
     fetch('http://localhost:8000/api/v1/experiments')
       .then(response => { if (!response.ok) throw new Error('API unavailable'); return response.json(); })
-      .then(data => { setExperiments(data.items ?? []); setApiOnline(true); })
+      .then(async data => {
+        const items = data.items ?? [];
+        setExperiments(items); setApiOnline(true);
+        const claimGroups = await Promise.all(items.map((item: {id:string}) => fetch(`http://localhost:8000/api/v1/experiments/${item.id}/claims`).then(r => r.ok ? r.json() : {items:[]}).catch(() => ({items:[]}))));
+        setClaims(claimGroups.flatMap(group => group.items ?? []).map((item: any) => ({
+          claim_id: item.id, claim_text: item.claim_text, verification_id: item.verification_id,
+          verdict: item.verdict ?? 'PENDING', rationale: item.rationale ?? '', confidence: item.confidence ?? null
+        })).filter((item: any) => item.verification_id));
+      })
       .catch(() => setApiOnline(false));
     fetch('http://localhost:8000/api/v1/failure-cards').then(r => r.json()).then(d => setFailureCards(d.items ?? [])).catch(() => {});
     fetch('http://localhost:8000/api/v1/providers/status')
@@ -150,8 +158,8 @@ export default function Home() {
   const metrics = [
     { label: 'Experiments', value: String(experiments.length), note: 'Persisted configurations', icon: FlaskConical },
     { label: 'Responses tested', value: String(experiments.reduce((total, item) => total + (item.run_count ?? 0), 0)), note: 'Persisted model runs', icon: Activity },
-    { label: 'Claims verified', value: '0', note: 'No verification records yet', icon: BadgeCheck },
-    { label: 'Confirmed failures', value: '0', note: 'Human-confirmed only', icon: ShieldAlert },
+    { label: 'Claims verified', value: String(claims.length), note: 'Persisted claim verifications', icon: BadgeCheck },
+    { label: 'Confirmed failures', value: String(failureCards.length), note: 'Human-confirmed only', icon: ShieldAlert },
   ];
 
   async function startExperiment() {
