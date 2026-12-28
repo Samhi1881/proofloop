@@ -51,6 +51,18 @@ class QuestionUpdate(BaseModel):
 class RunRequest(BaseModel):
     model: str | None = Field(default=None, max_length=160)
 
+class MatrixCreate(BaseModel):
+    question_id: str = Field(min_length=3, max_length=40)
+    language_codes: list[str] = Field(min_length=1, max_length=23)
+    formats: list[str] = Field(min_length=1, max_length=3)
+
+
+class VariantReview(BaseModel):
+    decision: str
+    reviewer_id: str = Field(min_length=2, max_length=120)
+    reviewer_notes: str = Field(default="", max_length=2000)
+    corrected_text: str | None = Field(default=None, max_length=4000)
+
 
 @contextmanager
 def connection():
@@ -85,6 +97,16 @@ def initialize_database():
             response TEXT NOT NULL, latency_ms INTEGER, prompt_tokens INTEGER,
             completion_tokens INTEGER, status TEXT NOT NULL, error_code TEXT,
             created_at TEXT NOT NULL
+        )""")
+
+        db.execute("""CREATE TABLE IF NOT EXISTS question_variants (
+            id TEXT PRIMARY KEY, experiment_id TEXT NOT NULL REFERENCES experiments(id),
+            source_question_id TEXT NOT NULL REFERENCES questions(id),
+            language_name TEXT NOT NULL, language_code TEXT NOT NULL,
+            writing_format TEXT NOT NULL, question_text TEXT NOT NULL,
+            semantic_equivalence_status TEXT NOT NULL, reviewer_decision TEXT,
+            reviewer_id TEXT, reviewer_notes TEXT, corrected_text TEXT,
+            created_at TEXT NOT NULL, reviewed_at TEXT
         )""")
         reliability.ensure_schema(db)
 
@@ -194,6 +216,108 @@ def get_experiment(experiment_id: str):
         row = db.execute("SELECT * FROM experiments WHERE id = ?", (experiment_id,)).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Experiment not found")
+    return serialize(row)
+
+
+
+@app.post("/api/v1/experiments/{experiment_id}/matrix", status_code=201)
+async def create_language_matrix(experiment_id: str, payload: MatrixCreate):
+    registry = get_registry()
+    languages = {item["code"]: item for item in registry["items"]}
+    if len(set(payload.language_codes)) != len(payload.language_codes) or len(set(payload.formats)) != len(payload.formats):
+        raise HTTPException(status_code=422, detail="Language codes and formats must be unique.")
+    unknown = [code for code in payload.language_codes if code not in languages]
+    if unknown:
+        raise HTTPException(status_code=422, detail=f"Unknown language codes: {', '.join(unknown)}")
+    allowed_formats = {item["id"] for item in registry["formats"]}
+    invalid = [value for value in payload.formats if value not in allowed_formats]
+    if invalid:
+        raise HTTPException(status_code=422, detail=f"Unsupported formats: {', '.join(invalid)}")
+    if len(payload.language_codes) * len(payload.formats) > 30:
+        raise HTTPException(status_code=422, detail="A matrix is limited to 30 variants per request.")
+    with connection() as db:
+        experiment = db.execute("SELECT * FROM experiments WHERE id = ?", (experiment_id,)).fetchone()
+        source = db.execute("SELECT * FROM questions WHERE id = ? AND experiment_id = ?", (payload.question_id, experiment_id)).fetchone()
+    if experiment is None or source is None:
+        raise HTTPException(status_code=404, detail="Experiment or source question not found.")
+    if source["status"] != "APPROVED":
+        raise HTTPException(status_code=409, detail="Approve the source question before generating variants.")
+    model = require_provider(experiment["target_model"] or None)
+    targets = [{"language_code": code, "language": languages[code]["name"], "format": fmt}
+               for code in payload.language_codes for fmt in payload.formats]
+    prompt = (
+        "Create semantically equivalent question variants for a multilingual AI reliability experiment. "
+        "Preserve entities, dates, quantities, negation, uncertainty, presuppositions and difficulty. "
+        "Do not answer the question or add facts. Romanized means natural Latin-script rendering; "
+        "code_mixed means natural English plus the requested language. Return JSON only with a variants array; "
+        "each item must contain language_code, format, question_text and equivalence_notes. "
+        f"Source language profile: {source['language_profile']}. Source question: {source['question_text']}. "
+        f"Requested variants: {json.dumps(targets, ensure_ascii=False)}"
+    )
+    generated, _ = await chat_completion([
+        {"role": "system", "content": "You are a careful multilingual question adapter. Return valid JSON only."},
+        {"role": "user", "content": prompt}
+    ], model, 0.2)
+    cleaned = re.sub(r"^\s*```(?:json)?|```\s*$", "", generated.strip(), flags=re.IGNORECASE)
+    try:
+        items = json.loads(cleaned).get("variants", [])
+    except (json.JSONDecodeError, AttributeError):
+        raise HTTPException(status_code=502, detail="Variant generator returned invalid JSON.")
+    if not isinstance(items, list) or len(items) != len(targets):
+        raise HTTPException(status_code=502, detail="Variant generator did not return the requested number of variants.")
+    keyed = {(item.get("language_code"), item.get("format")): item for item in items if isinstance(item, dict)}
+    created = []
+    with connection() as db:
+        for target in targets:
+            item = keyed.get((target["language_code"], target["format"]))
+            if not item or not isinstance(item.get("question_text"), str) or len(item["question_text"].strip()) < 5:
+                raise HTTPException(status_code=502, detail="A generated variant was missing or invalid.")
+            record = {
+                "id": f"VAR-{uuid4().hex[:10].upper()}", "experiment_id": experiment_id,
+                "source_question_id": source["id"], "language_name": target["language"],
+                "language_code": target["language_code"], "writing_format": target["format"],
+                "question_text": item["question_text"].strip(), "semantic_equivalence_status": "PENDING_HUMAN_REVIEW",
+                "reviewer_decision": None, "reviewer_id": None, "reviewer_notes": None,
+                "corrected_text": None, "created_at": datetime.now(timezone.utc).isoformat(), "reviewed_at": None
+            }
+            db.execute("""INSERT INTO question_variants
+                (id, experiment_id, source_question_id, language_name, language_code, writing_format,
+                 question_text, semantic_equivalence_status, reviewer_decision, reviewer_id,
+                 reviewer_notes, corrected_text, created_at, reviewed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", tuple(record.values()))
+            created.append(record)
+    return {"items": created, "count": len(created), "source_question_id": source["id"],
+            "provider": "openai-compatible", "model": model,
+            "notice": "Generated variants are drafts. Fluent-speaker approval is required before comparative evaluation."}
+
+
+@app.get("/api/v1/experiments/{experiment_id}/matrix")
+def list_language_matrix(experiment_id: str):
+    with connection() as db:
+        exists = db.execute("SELECT id FROM experiments WHERE id = ?", (experiment_id,)).fetchone()
+        if exists is None:
+            raise HTTPException(status_code=404, detail="Experiment not found.")
+        rows = db.execute("SELECT * FROM question_variants WHERE experiment_id = ? ORDER BY created_at", (experiment_id,)).fetchall()
+    return {"items": [serialize(row) for row in rows], "count": len(rows)}
+
+
+@app.patch("/api/v1/experiments/{experiment_id}/matrix/{variant_id}/review")
+def review_language_variant(experiment_id: str, variant_id: str, payload: VariantReview):
+    decisions = {"APPROVED", "REJECTED", "UNCLEAR", "WRONG_TRANSLATION"}
+    if payload.decision not in decisions:
+        raise HTTPException(status_code=422, detail=f"Decision must be one of: {', '.join(sorted(decisions))}.")
+    if payload.decision == "WRONG_TRANSLATION" and not payload.corrected_text:
+        raise HTTPException(status_code=422, detail="Provide corrected_text when marking a translation as wrong.")
+    now = datetime.now(timezone.utc).isoformat()
+    with connection() as db:
+        cursor = db.execute("""UPDATE question_variants SET semantic_equivalence_status = ?,
+            reviewer_decision = ?, reviewer_id = ?, reviewer_notes = ?, corrected_text = ?, reviewed_at = ?
+            WHERE id = ? AND experiment_id = ?""",
+            (payload.decision, payload.decision, payload.reviewer_id, payload.reviewer_notes,
+             payload.corrected_text, now, variant_id, experiment_id))
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Language variant not found.")
+        row = db.execute("SELECT * FROM question_variants WHERE id = ?", (variant_id,)).fetchone()
     return serialize(row)
 
 
