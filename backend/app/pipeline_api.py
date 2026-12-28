@@ -292,10 +292,12 @@ def review_claim(verification_id: str,payload: ReviewCreate):
             JOIN claims c ON c.id=v.claim_id WHERE v.id=?""",(verification_id,)).fetchone()
         if row is None: raise HTTPException(status_code=404,detail="Verification not found.")
         prior_reviews=db.execute("SELECT decision,reviewer_label FROM human_reviews WHERE verification_id=? ORDER BY created_at",(verification_id,)).fetchall()
-        if row["status"] not in {"PENDING_HUMAN_REVIEW","AWAITING_SECOND_REVIEW"}:
+        if row["status"] not in {"PENDING_HUMAN_REVIEW","AWAITING_SECOND_REVIEW","REVIEW_DISPUTED"}:
             raise HTTPException(status_code=409,detail="This verification is closed to further reviews.")
-        if len(prior_reviews)>=2:
-            raise HTTPException(status_code=409,detail="This verification already has two independent reviews.")
+        if len(prior_reviews)>=3:
+            raise HTTPException(status_code=409,detail="This verification already has two reviews and a final adjudication.")
+        if row["status"]=="REVIEW_DISPUTED" and len(prior_reviews)!=2:
+            raise HTTPException(status_code=409,detail="A disputed case requires exactly two prior reviews before adjudication.")
         if any(item["reviewer_label"].casefold()==payload.reviewer_label.casefold() for item in prior_reviews):
             raise HTTPException(status_code=409,detail="A second review must come from a different reviewer label.")
         if payload.decision in {"CONFIRMED","OVERTURNED"}:
@@ -309,10 +311,12 @@ def review_claim(verification_id: str,payload: ReviewCreate):
         db.execute("INSERT INTO human_reviews (id,verification_id,decision,reviewer_label,notes,created_at) VALUES (?,?,?,?,?,?)",
             (review_id,verification_id,payload.decision,payload.reviewer_label,payload.notes,now()))
         review_count=len(prior_reviews)+1
-        adjudication_status="AWAITING_SECOND_REVIEW" if review_count==1 else ("REVIEW_DISPUTED" if prior_reviews[0]["decision"]!=payload.decision else payload.decision)
+        adjudication_status=("AWAITING_SECOND_REVIEW" if review_count==1 else
+            ("REVIEW_DISPUTED" if review_count==2 and prior_reviews[0]["decision"]!=payload.decision else
+            ("ADJUDICATED_BY_THIRD_REVIEWER" if review_count==3 else payload.decision)))
         db.execute("UPDATE verifications SET status=? WHERE id=?",(adjudication_status,verification_id))
         failure_id=None
-        if adjudication_status=="CONFIRMED" and row["verdict"]=="CONTRADICTED":
+        if adjudication_status in {"CONFIRMED","ADJUDICATED_BY_THIRD_REVIEWER"} and payload.decision=="CONFIRMED" and row["verdict"]=="CONTRADICTED":
             existing=db.execute("SELECT id FROM failure_cards WHERE verification_id=?",(verification_id,)).fetchone()
             if existing:
                 failure_id=existing["id"]
@@ -322,7 +326,8 @@ def review_claim(verification_id: str,payload: ReviewCreate):
                     (failure_id,row["experiment_id"],row["run_id"],row["claim_id"],verification_id,review_id,"CONFIRMED",now()))
     return {"review_id":review_id,"decision":payload.decision,"failure_card_id":failure_id,
         "review_count":review_count,"adjudication_status":adjudication_status,
-        "consensus_reached":review_count==2 and adjudication_status!="REVIEW_DISPUTED"}
+        "consensus_reached":review_count==2 and adjudication_status!="REVIEW_DISPUTED",
+        "third_party_adjudication":review_count==3 and adjudication_status=="ADJUDICATED_BY_THIRD_REVIEWER"}
 
 
 @router.get("/evaluations/verification-dataset")
@@ -362,8 +367,8 @@ def export_adjudicated_verification_dataset():
             JOIN questions q ON q.id=r.question_id
             WHERE h.decision IN ('CONFIRMED','INSUFFICIENT_EVIDENCE')
                 AND v.status=h.decision
-                AND (SELECT COUNT(*) FROM human_reviews h2 WHERE h2.verification_id=v.id)=2
-                AND h.id=(SELECT h3.id FROM human_reviews h3 WHERE h3.verification_id=v.id ORDER BY h3.created_at,h3.id LIMIT 1)
+                AND (SELECT COUNT(*) FROM human_reviews h2 WHERE h2.verification_id=v.id) IN (2,3)
+                AND h.id=(SELECT h3.id FROM human_reviews h3 WHERE h3.verification_id=v.id ORDER BY h3.created_at DESC,h3.id DESC LIMIT 1)
             ORDER BY h.created_at,v.id
         """).fetchall()
     cases=[]
@@ -400,7 +405,7 @@ def export_adjudicated_verification_dataset():
         "count":len(cases),
         "excluded":excluded,
         "limitations":[
-            "Only cases with two distinct reviewers in agreement are exported; disagreements and single-review cases remain excluded.",
+            "Only two-review consensus cases and cases resolved by a third reviewer are exported; unresolved disagreements and single-review cases remain excluded.",
             "OVERTURNED is excluded because it does not distinguish SUPPORTED from INSUFFICIENT_EVIDENCE.",
             "Rows without an explicitly entered reviewer label or rationale are excluded.",
             "Reviewer labels are self-reported metadata, not authenticated identities; independently validate annotators before calling this an external human benchmark."
