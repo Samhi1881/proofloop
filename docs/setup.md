@@ -75,7 +75,7 @@ OPENAI_MODEL=YOUR_MODEL_ID
 
 - The current target adapter is OpenAI-compatible Chat Completions / Responses. Sarvam works through its documented OpenAI-compatible Chat Completions endpoint.
 - Retrieval is BM25 over curated, user-provided passages. Dense multilingual embeddings, cross-encoder reranking, web crawling and PDF ingestion are not implemented yet.
-- The verifier is an LLM-assisted assessment conditioned on retrieved evidence. It is not an independently validated NLI model, and human review remains necessary.
+- The verifier is an LLM-assisted assessment conditioned on retrieved evidence. By default it uses the target provider/model and is not independent. To configure a separate provider, set PROOFLOOP_VERIFIER_API_KEY, PROOFLOOP_VERIFIER_BASE_URL, PROOFLOOP_VERIFIER_API_MODE and PROOFLOOP_VERIFIER_MODEL in backend/.env. The API status endpoint reports whether this separate verifier is configured. This is provider/model separation, not an independently validated NLI model; human review remains necessary.
 - The current UI and experiment schema use a language-profile label; they do not prove language identification or measured multilingual performance. Report a language as evaluated only after a documented human-reviewed test set exists.
 - The local API is for research use. It does not yet provide user authentication, multi-tenant isolation, production rate limiting or a production secrets manager. Do not expose it publicly with sensitive data.
 
