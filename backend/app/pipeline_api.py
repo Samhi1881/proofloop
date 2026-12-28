@@ -585,7 +585,11 @@ def human_adjudicated_metrics(experiment_id: str):
         rows=db.execute("""SELECT v.verdict,h.decision FROM verifications v
             JOIN claims c ON c.id=v.claim_id
             JOIN human_reviews h ON h.verification_id=v.id
-            WHERE c.experiment_id=? AND h.decision IN ('CONFIRMED','OVERTURNED')""",(experiment_id,)).fetchall()
+            WHERE c.experiment_id=?
+              AND v.status IN ('CONFIRMED','OVERTURNED','INSUFFICIENT_EVIDENCE','ADJUDICATED_BY_THIRD_REVIEWER')
+              AND h.id=(SELECT h2.id FROM human_reviews h2
+                  WHERE h2.verification_id=v.id ORDER BY h2.created_at DESC,h2.id DESC LIMIT 1)
+              AND h.decision IN ('CONFIRMED','OVERTURNED','INSUFFICIENT_EVIDENCE')""",(experiment_id,)).fetchall()
     tp=fp=tn=fn=0
     for row in rows:
         predicted=row["verdict"]=="CONTRADICTED"
@@ -602,7 +606,7 @@ def human_adjudicated_metrics(experiment_id: str):
     return {"experiment_id":experiment_id,"evaluation_unit":"human-reviewed atomic claims",
         "sample_size":total,"denominators":{"tp":tp,"fp":fp,"tn":tn,"fn":fn},
         "metrics":{"precision":precision,"recall":recall,"f1":f1,"accuracy":accuracy},
-        "label_policy":"Human CONFIRMED is positive; OVERTURNED is negative. Machine CONTRADICTED is predicted positive. UNCLEAR and INSUFFICIENT_EVIDENCE reviews are excluded.",
+        "label_policy":"Human CONFIRMED is positive; OVERTURNED and INSUFFICIENT_EVIDENCE are negative for this binary contradiction metric. Only the final adjudication decision is counted once per claim. UNCLEAR is excluded.",
         "status":"MEASURED" if total else "NOT_ENOUGH_HUMAN_LABELS",
         "warning":"This is an in-sample descriptive metric on human-reviewed claims, not a held-out benchmark or proof of generalisation."}
 
