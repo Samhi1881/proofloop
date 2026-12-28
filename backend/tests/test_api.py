@@ -528,3 +528,34 @@ def test_annotation_agreement_api_uses_distinct_double_reviews(tmp_path, monkeyp
         assert payload["observed_agreement"] == 0.5
         assert payload["excluded"]["not_double_reviewed"] == 1
         assert payload["confusion_matrix_reviewer_1_rows_reviewer_2_columns"]["CONTRADICTED"]["INSUFFICIENT_EVIDENCE"] == 1
+
+
+def test_adjudicated_dataset_export_includes_valid_third_reviewer_decision(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "third-review-export.db")
+    with TestClient(main.app) as client:
+        with main.connection() as db:
+            db.execute("INSERT INTO experiments VALUES (?,?,?,?,?,?,?,?,?)",
+                ("EXP-THIRD", "Third reviewer export", "English", "test", "model", 1, 1, "COMPLETE", "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO questions VALUES (?,?,?,?,?,?,?,?,?)",
+                ("Q-THIRD", "EXP-THIRD", "Is the claim contradicted?", "English", "factual", "easy", "", "APPROVED", "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO model_runs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("RUN-THIRD", "EXP-THIRD", "Q-THIRD", 1, "test", "model", "prompt", "The claim is false.", 1, 1, 1, "SUCCEEDED", None, "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO evidence_sources (id,title,source_url,publisher,language,source_type,licence,content_sha256,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                ("SRC-THIRD", "Official source", "https://example.org", "Publisher", "English", "official", "test", "hash-third", "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO evidence_passages VALUES (?,?,?,?,?,?)",
+                ("PASS-THIRD", "SRC-THIRD", 0, "The official passage contradicts the claim.", 7, "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO claims (id,run_id,experiment_id,claim_text,language,entities_json,created_at) VALUES (?,?,?,?,?,?,?)",
+                ("CLM-THIRD", "RUN-THIRD", "EXP-THIRD", "The claim is false.", "English", "[]", "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO claim_evidence VALUES (?,?,?,?,?,?)",
+                ("CE-THIRD", "CLM-THIRD", "PASS-THIRD", 1, 1.0, "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO verifications VALUES (?,?,?,?,?,?,?,?,?)",
+                ("VER-THIRD", "CLM-THIRD", "CONTRADICTED", "Machine rationale", 0.9, '["PASS-THIRD"]', "verifier", "ADJUDICATED_BY_THIRD_REVIEWER", "2026-12-28T00:00:00+00:00"))
+            for index, decision in enumerate(("CONFIRMED", "INSUFFICIENT_EVIDENCE", "CONFIRMED")):
+                db.execute("INSERT INTO human_reviews VALUES (?,?,?,?,?,?)",
+                    ("REV-THIRD"+str(index), "VER-THIRD", decision, "reviewer-"+str(index+1), "Reviewer rationale with evidence reasoning.", "2026-12-28T00:0"+str(index)+":00+00:00"))
+        response = client.get("/api/v1/evaluations/verification-dataset")
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        assert payload["count"] == 1
+        assert payload["cases"][0]["gold_verdict"] == "CONTRADICTED"
+        assert payload["cases"][0]["annotator_id"] == "reviewer-3"
