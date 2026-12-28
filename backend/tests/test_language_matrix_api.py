@@ -132,6 +132,11 @@ def test_wrong_translation_requires_nonblank_correction(tmp_path, monkeypatch):
                  "गलत अनुवाद", "PENDING_HUMAN_REVIEW", None, None, None, None, "2026-12-28T00:00:00Z", None),
             )
         endpoint = f"/api/v1/experiments/{experiment_id}/matrix/VAR-CORRECT-1/review"
+        missing_correction = client.patch(endpoint, json={
+            "decision": "WRONG_TRANSLATION", "reviewer_id": "reviewer-03",
+            "reviewer_notes": "The negation is missing from the generated text.",
+        })
+        assert missing_correction.status_code == 422
         response = client.patch(endpoint, json={
             "decision": "WRONG_TRANSLATION", "reviewer_id": "reviewer-03",
             "reviewer_notes": "The negation is missing from the generated text.",
