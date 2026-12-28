@@ -84,3 +84,26 @@ def test_identity_schema_enforces_unique_normalized_email_and_session_hash(tmp_p
     except sqlite3.IntegrityError:
         pass
     db.close()
+
+
+
+def test_audit_events_are_append_only(tmp_path):
+    db = sqlite3.connect(tmp_path / "audit.db")
+    db.execute("PRAGMA foreign_keys = ON")
+    ensure_schema(db)
+    db.execute(
+        "INSERT INTO audit_events (id,event_type,created_at) VALUES (?,?,?)",
+        ("evt1", "SESSION_REVOKED", "now"),
+    )
+    db.commit()
+
+    for statement in (
+        "UPDATE audit_events SET event_type='SESSION_CREATED' WHERE id='evt1'",
+        "DELETE FROM audit_events WHERE id='evt1'",
+    ):
+        try:
+            db.execute(statement)
+            assert False, "Audit event mutation must be rejected."
+        except sqlite3.IntegrityError:
+            pass
+    db.close()
