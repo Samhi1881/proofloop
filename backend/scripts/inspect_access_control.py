@@ -50,6 +50,10 @@ def inspect_database(database_path):
                     for fk in foreign_keys
                 ],
                 "has_workspace_id": any(column["name"] == "workspace_id" for column in columns),
+                "unassigned_workspace_rows": (
+                    db.execute(f"SELECT COUNT(*) FROM {quoted} WHERE workspace_id IS NULL").fetchone()[0]
+                    if any(column["name"] == "workspace_id" for column in columns) else None
+                ),
             })
 
         gaps = []
@@ -64,6 +68,18 @@ def inspect_database(database_path):
             root_info = next(item for item in inventory if item["table"] == root)
             if not root_info["has_workspace_id"]:
                 gaps.append(f"{root} has no workspace_id ownership column")
+            elif root_info["unassigned_workspace_rows"]:
+                gaps.append(
+                    f"{root} has {root_info['unassigned_workspace_rows']} rows without workspace ownership"
+                )
+            if root_info["has_workspace_id"]:
+                if not any(
+                    fk["column"] == "workspace_id"
+                    and fk["references_table"] == "workspaces"
+                    and fk["references_column"] == "id"
+                    for fk in root_info["foreign_keys"]
+                ):
+                    gaps.append(f"{root}.workspace_id has no foreign key to workspaces.id")
         return {
             "database": path.name,
             "read_only": True,
