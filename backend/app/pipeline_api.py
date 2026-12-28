@@ -180,3 +180,34 @@ async def retest_correction(correction_id: str,choice: ModelChoice):
         db.execute("UPDATE failure_cards SET status=? WHERE correction_id=?",
             ("RESOLVED_ON_RETEST" if verdict=="SUPPORTED" else "RETEST_NOT_RESOLVED",correction_id))
     return {"retest_id":retest_id,"verdict":verdict,"rationale":data.get("rationale",""),"model":model}
+
+
+@router.get("/experiments/{experiment_id}/evaluation")
+def human_adjudicated_metrics(experiment_id: str):
+    with connection() as db:
+        experiment=db.execute("SELECT id FROM experiments WHERE id=?",(experiment_id,)).fetchone()
+        if experiment is None:
+            raise HTTPException(status_code=404,detail="Experiment not found.")
+        rows=db.execute("""SELECT v.verdict,h.decision FROM verifications v
+            JOIN claims c ON c.id=v.claim_id
+            JOIN human_reviews h ON h.verification_id=v.id
+            WHERE c.experiment_id=? AND h.decision IN ('CONFIRMED','OVERTURNED')""",(experiment_id,)).fetchall()
+    tp=fp=tn=fn=0
+    for row in rows:
+        predicted=row["verdict"]=="CONTRADICTED"
+        actual=row["decision"]=="CONFIRMED"
+        if predicted and actual: tp+=1
+        elif predicted and not actual: fp+=1
+        elif not predicted and not actual: tn+=1
+        else: fn+=1
+    total=tp+fp+tn+fn
+    precision=tp/(tp+fp) if tp+fp else None
+    recall=tp/(tp+fn) if tp+fn else None
+    f1=(2*precision*recall/(precision+recall)) if precision is not None and recall is not None and precision+recall else None
+    accuracy=(tp+tn)/total if total else None
+    return {"experiment_id":experiment_id,"evaluation_unit":"human-reviewed atomic claims",
+        "sample_size":total,"denominators":{"tp":tp,"fp":fp,"tn":tn,"fn":fn},
+        "metrics":{"precision":precision,"recall":recall,"f1":f1,"accuracy":accuracy},
+        "label_policy":"Human CONFIRMED is positive; OVERTURNED is negative. Machine CONTRADICTED is predicted positive. UNCLEAR and INSUFFICIENT_EVIDENCE reviews are excluded.",
+        "status":"MEASURED" if total else "NOT_ENOUGH_HUMAN_LABELS",
+        "warning":"This is an in-sample descriptive metric on human-reviewed claims, not a held-out benchmark or proof of generalisation."}
