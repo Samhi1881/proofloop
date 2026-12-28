@@ -75,4 +75,16 @@ def ensure_schema(db: sqlite3.Connection):
         ON auth_sessions(user_id, absolute_expires_at);
     CREATE INDEX IF NOT EXISTS idx_audit_workspace_created
         ON audit_events(workspace_id, created_at);
+
+    CREATE TRIGGER IF NOT EXISTS audit_events_no_update
+    BEFORE UPDATE ON audit_events
+    BEGIN
+        SELECT RAISE(ABORT, 'audit events are immutable');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS audit_events_no_delete
+    BEFORE DELETE ON audit_events
+    BEGIN
+        SELECT RAISE(ABORT, 'audit events are immutable');
+    END;
     """)
