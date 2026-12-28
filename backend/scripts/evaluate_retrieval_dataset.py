@@ -67,10 +67,15 @@ def main():
         parser.error(str(error))
     result["benchmark_type"] = "user-supplied labelled dataset"
     result["source_count"] = len(sources)
-    result["language_query_counts"] = {}
-    for item in queries:
-        language = item.get("language") or "unspecified"
-        result["language_query_counts"][language] = result["language_query_counts"].get(language, 0) + 1
+    result["per_language"] = {}
+    languages = sorted({item.get("language") or "unspecified" for item in queries})
+    for language in languages:
+        language_queries = [
+            item for item in queries
+            if (item.get("language") or "unspecified") == language
+        ]
+        language_result = evaluate(build_database(sources), language_queries, args.k)
+        result["per_language"][language] = language_result["summary"]
     rendered = json.dumps(result, ensure_ascii=False, indent=2)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
