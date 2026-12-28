@@ -64,6 +64,27 @@ def test_evidence_ingest_and_bm25_search(tmp_path, monkeypatch):
         assert search.json()["items"][0]["title"] == "Official sample source"
 
 
+def test_evidence_search_prioritizes_requested_language(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "language-ranking-test.db")
+    with TestClient(main.app) as client:
+        english = client.post("/api/v1/evidence", json={
+            "title": "English water guidance",
+            "language": "English",
+            "text": "Clean water guidance helps communities reduce infection risks through safe handling."
+        })
+        hindi = client.post("/api/v1/evidence", json={
+            "title": "Hindi-labelled water guidance",
+            "language": "Hindi",
+            "text": "Clean water guidance supports health through safe storage and careful handling."
+        })
+        assert english.status_code == 201
+        assert hindi.status_code == 201
+        result = client.get("/api/v1/evidence/search", params={"q": "clean water guidance", "language": "Hindi"})
+        assert result.status_code == 200
+        assert result.json()["items"][0]["title"] == "Hindi-labelled water guidance"
+        assert result.json()["items"][0]["language_match"] is True
+
+
 def test_evidence_search_drops_weak_fuzzy_only_matches(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "weak-fuzzy-test.db")
     with TestClient(main.app) as client:
