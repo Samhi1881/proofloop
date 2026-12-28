@@ -1,21 +1,39 @@
 # ProofLoop benchmark package
 
-This directory defines the dataset contract and reproducible evaluation protocol. It contains no fabricated examples or performance claims.
+This package defines the dataset contract and reproducible evaluation tools. It contains no fabricated performance claims.
 
 ## Files
-- `claim_schema.json`: JSON Schema for one annotated claim.
+
+- `claim_schema.json`: schema for one annotated claim.
 - `annotation_guidelines.md`: annotator instructions and adjudication.
-- `evaluate.py`: standard-library evaluator for adjudicated JSONL labels.
-- `sample_unlabelled.jsonl`: one explicitly synthetic format example; excluded from evaluation.
+- `evaluate.py`: claim-level metrics for one system.
+- `comparison_schema.json`: shared paired comparison record.
+- `compare_systems.py`: paired multi-system metrics, language breakdowns and bootstrap accuracy differences.
+- `baseline_reproduction_matrix.md`: method requirements and honest reproduction status.
+- `sample_unlabelled.jsonl`: synthetic format example; excluded from evaluation.
 
-## Dataset policy
-Use only licensed/public-domain or explicitly consented material. Preserve original text and script. Do not infer a language from names or geography. Record annotator confidence and uncertainty. Keep train/dev/test partitions source-disjoint and, where feasible, topic-disjoint. Never use the test set for prompt tuning or threshold selection.
+## External comparison targets
 
-## Run
+The planned external comparison includes SelfCheckGPT, FActScore, SAFE, ARES and RAGAS. These methods address different tasks. The reproduction matrix documents the inputs and implementation requirements. They are **not yet integrated or benchmarked**; do not describe them as completed reproductions.
+
+## Paired comparison input
+
+One JSON object per line. Every adjudicated row must include an `example_id`, `gold_verdict`, and predictions from every system being compared. Prediction keys should use stable IDs such as `selfcheckgpt`, `factscore`, `safe`, `ares`, `ragas`, and `proofloop`. Optional latency/cost and retrieved passage IDs are supported. See `comparison_schema.json`.
+
+Run:
+
 ```bash
-python evaluate.py --input adjudicated_test.jsonl --output metrics.json
+python compare_systems.py --input paired_predictions.jsonl --output comparison.json
 ```
 
-Input is one JSON object per line with `gold_verdict` and `predicted_verdict` from: `SUPPORTED`, `CONTRADICTED`, `INSUFFICIENT_EVIDENCE`, `CONFLICTING_EVIDENCE`. Optional fields: `language_pair`, `script`, `source_id`, `retrieved_source_ids`, `relevant_source_ids`, `annotator_agreement`.
+The evaluator uses the intersection of systems present on every scored row, excludes explicitly unadjudicated rows, reports per-language accuracy, retrieval Recall@5/MRR/nDCG@5 where relevance labels are supplied, and paired bootstrap confidence intervals for ProofLoop's accuracy difference against each baseline.
 
-Only adjudicated labels should be scored. The evaluator excludes rows with `adjudicated` explicitly set to false and reports the scored row count.
+## Fairness and limitations
+
+- Shared test examples and gold labels are mandatory for direct comparisons.
+- A method-specific score is not interchangeable with claim-verdict accuracy.
+- RAGAS and ARES are RAG evaluation frameworks; SelfCheckGPT, FActScore and SAFE have different factuality-evaluation designs.
+- A faithful reproduction requires the published method's essential procedure, not merely a similarly named prompt.
+- Missing values are reported as null, not zero.
+- No benchmark result is claimed until dataset, configuration, predictions and output artifacts are committed.
+- Preserve source licenses, consent, language/script metadata and source-disjoint test splits.
