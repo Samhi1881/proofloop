@@ -206,6 +206,9 @@ def retrieve_bm25(db, query: str, limit: int = 5):
                     matched_weight += weight
             if total_weight:
                 fuzzy_score = matched_weight / total_weight
+        # Avoid surfacing weak fuzzy-only matches as evidence candidates.
+        if lexical_score == 0 and fuzzy_score < 0.2:
+            continue
         score = lexical_score + (0.35 * fuzzy_score)
         if score > 0:
             item = dict(row)
