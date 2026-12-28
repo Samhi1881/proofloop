@@ -43,7 +43,7 @@ def load_cases(path, require_human_labels=False):
     return cases
 
 
-def score(cases):
+def _score_core(cases):
     matrix = {gold: {pred: 0 for pred in LABELS} for gold in LABELS}
     for case in cases:
         matrix[case["gold_verdict"]][case["predicted_verdict"]] += 1
@@ -82,6 +82,23 @@ def score(cases):
         "confusion_matrix_gold_rows_predicted_columns": matrix,
         "per_class": per_class
     }
+
+
+def score(cases):
+    result = _score_core(cases)
+    result["stratified_metrics"] = {}
+    for field in ("language", "evidence_type"):
+        groups = {}
+        for case in cases:
+            value = case.get(field)
+            if not isinstance(value, str) or not value.strip():
+                value = "UNSPECIFIED"
+            groups.setdefault(value, []).append(case)
+        result["stratified_metrics"][field] = {
+            name: _score_core(group_cases)
+            for name, group_cases in sorted(groups.items())
+        }
+    return result
 
 
 def main():
