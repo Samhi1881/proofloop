@@ -59,3 +59,12 @@ Before planning a migration, run the read-only inventory from `backend/`: `pytho
 ## Acceptance criteria
 
 Authentication is not complete until every non-public API route is protected, every read and write is scoped to an authorized workspace, role checks are tested, sessions can be revoked, CSRF is covered, audit events are recorded, and migration/restore tests pass. A successful login test alone is insufficient.
+
+
+## Workspace ownership migration groundwork
+
+`backend/app/ownership_migration.py` provides an explicit migration primitive for the existing ownership roots: `experiments` and `evidence_sources`. It requires an operator-selected active workspace ID, adds nullable foreign-key ownership columns and indexes when absent, and assigns only currently-unowned rows. Existing non-NULL workspace assignments are preserved. The operation uses a savepoint and rolls back its schema/data changes on failure.
+
+Run this only against a backed-up database after deciding which workspace should own the existing records. The function returns per-root assigned and unassigned counts. It does not silently choose a workspace, does not make ownership columns non-null, and does not turn on API authorization. Child records continue to inherit their scope through the owning experiment or evidence source.
+
+The read-only inventory now checks more than column presence: it reports unassigned root rows and verifies the `workspace_id` foreign key to `workspaces.id`. Its `safe_for_multi_tenant_use` field remains a schema/data-inventory signal only; it is not proof that endpoint queries enforce tenant isolation.
