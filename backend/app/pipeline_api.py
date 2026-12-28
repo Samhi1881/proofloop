@@ -264,6 +264,7 @@ async def verify_run(run_id: str):
 def claims_for_experiment(experiment_id: str):
     with connection() as db:
         rows=db.execute("""SELECT c.*,v.id AS verification_id,v.verdict,v.rationale,v.confidence,v.status AS review_status,
+            (SELECT COUNT(*) FROM human_reviews h WHERE h.verification_id=v.id) AS review_count,
             r.response AS original_response
             FROM claims c LEFT JOIN verifications v ON v.claim_id=c.id
             JOIN model_runs r ON r.id=c.run_id
@@ -360,6 +361,9 @@ def export_adjudicated_verification_dataset():
             JOIN model_runs r ON r.id=c.run_id
             JOIN questions q ON q.id=r.question_id
             WHERE h.decision IN ('CONFIRMED','INSUFFICIENT_EVIDENCE')
+                AND v.status=h.decision
+                AND (SELECT COUNT(*) FROM human_reviews h2 WHERE h2.verification_id=v.id)=2
+                AND h.id=(SELECT h3.id FROM human_reviews h3 WHERE h3.verification_id=v.id ORDER BY h3.created_at,h3.id LIMIT 1)
             ORDER BY h.created_at,v.id
         """).fetchall()
     cases=[]
@@ -396,7 +400,8 @@ def export_adjudicated_verification_dataset():
         "count":len(cases),
         "excluded":excluded,
         "limitations":[
-            "Only CONFIRMED and INSUFFICIENT_EVIDENCE review decisions are exported; OVERTURNED is excluded because it does not distinguish SUPPORTED from INSUFFICIENT_EVIDENCE.",
+            "Only cases with two distinct reviewers in agreement are exported; disagreements and single-review cases remain excluded.",
+            "OVERTURNED is excluded because it does not distinguish SUPPORTED from INSUFFICIENT_EVIDENCE.",
             "Rows without an explicitly entered reviewer label or rationale are excluded.",
             "Reviewer labels are self-reported metadata, not authenticated identities; independently validate annotators before calling this an external human benchmark."
         ]
