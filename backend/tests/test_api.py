@@ -64,6 +64,17 @@ def test_evidence_ingest_and_bm25_search(tmp_path, monkeypatch):
         assert search.json()["items"][0]["title"] == "Official sample source"
 
 
+def test_long_evidence_sentences_are_chunked_with_overlap():
+    from app.reliability import split_passages
+
+    source = " ".join(f"token{index}" for index in range(500))
+    passages = split_passages(source, max_chars=900, overlap_chars=120)
+    assert len(passages) > 1
+    assert all(0 < len(passage) <= 900 for passage in passages)
+    assert passages[0].startswith("token0")
+    assert passages[-1].endswith("token499")
+
+
 def test_evidence_source_url_requires_http_or_https(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "evidence-url-test.db")
     with TestClient(main.app) as client:
