@@ -34,7 +34,7 @@ API_MODE = os.getenv("OPENAI_API_MODE", "chat_completions" if IS_SARVAM else "re
 app = FastAPI(title="ProofLoop API", version="0.2.0", description="Evidence-grounded multilingual GenAI reliability experiments")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=os.getenv("PROOFLOOP_CORS_ORIGINS", "http://localhost:3000").split(","),
+    allow_origins=os.getenv("PROOFLOOP_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(","),
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
