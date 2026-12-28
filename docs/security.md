@@ -7,6 +7,8 @@ The current build is a local research prototype. It is not production-hardened a
 - Provider API credentials are read by the backend from environment configuration.
 - The frontend does not receive provider secrets.
 - Pydantic validates key request fields and bounds text lengths.
+- An ASGI request-body guard rejects payloads larger than 1 MiB before JSON parsing, including requests without a trustworthy `Content-Length` header.
+- Experiment configuration caps target-model calls at 100 per run (`question_count × repetitions`) to bound one-click provider spend.
 - SQL queries use parameter binding.
 - Retrieved passages are explicitly framed as untrusted data in verifier/correction prompts.
 - Model verdicts are separate from human review decisions.
@@ -19,7 +21,7 @@ The current build is a local research prototype. It is not production-hardened a
 
 ## Important gaps before production
 - No user authentication, role-based access control or tenant isolation; the non-root container setup is not an access-control substitute.
-- No production rate limiting, abuse detection or quota enforcement.
+- No identity-aware or distributed rate limiting, abuse detection or per-user quota enforcement. The body-size and per-experiment call caps are coarse safeguards, not a substitute for these controls.
 - No managed secrets vault or key rotation workflow.
 - No retention/deletion controls for user evidence and model responses.
 - No comprehensive prompt-injection red-team suite.
