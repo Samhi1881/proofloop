@@ -145,10 +145,22 @@ def add_evidence(db, title: str, text: str, source_url: str = "",
     return source_id, len(passages), False
 
 
+def character_ngrams(value: str, n: int = 3) -> set[str]:
+    grams = set()
+    for token in tokenise(value):
+        if len(token) < n:
+            grams.add(token)
+        else:
+            for index in range(len(token) - n + 1):
+                grams.add(token[index:index + n])
+    return grams
+
+
 def retrieve_bm25(db, query: str, limit: int = 5):
     query_terms = tokenise(query)
     if not query_terms:
         return []
+    query_grams = character_ngrams(query)
     rows = db.execute("""SELECT p.id AS passage_id,p.text,p.token_count,
         s.id AS source_id,s.title,s.source_url,s.publisher,s.language,s.source_type
         FROM evidence_passages p JOIN evidence_sources s ON s.id=p.source_id""").fetchall()
@@ -156,30 +168,48 @@ def retrieve_bm25(db, query: str, limit: int = 5):
         return []
     docs = []
     document_frequency = Counter()
+    gram_document_frequency = Counter()
     for row in rows:
         terms = tokenise(row["text"])
         frequencies = Counter(terms)
-        docs.append((row, frequencies, len(terms)))
+        grams = character_ngrams(row["text"])
+        docs.append((row, frequencies, len(terms), grams))
         for term in set(terms):
             document_frequency[term] += 1
+        for gram in grams:
+            gram_document_frequency[gram] += 1
     average_length = sum(item[2] for item in docs) / len(docs)
     scored = []
-    for row, frequencies, length in docs:
-        score = 0.0
+    for row, frequencies, length, grams in docs:
+        lexical_score = 0.0
         for term in query_terms:
             if not frequencies[term]:
                 continue
             idf = math.log(1 + (len(docs) - document_frequency[term] + 0.5) /
                            (document_frequency[term] + 0.5))
             denominator = frequencies[term] + 1.2 * (1 - 0.75 + 0.75 * length / max(average_length, 1))
-            score += idf * frequencies[term] * 2.2 / denominator
+            lexical_score += idf * frequencies[term] * 2.2 / denominator
+        fuzzy_score = 0.0
+        if query_grams:
+            matched_weight = 0.0
+            total_weight = 0.0
+            for gram in query_grams:
+                weight = math.log(1 + (len(docs) - gram_document_frequency[gram] + 0.5) /
+                                  (gram_document_frequency[gram] + 0.5))
+                total_weight += weight
+                if gram in grams:
+                    matched_weight += weight
+            if total_weight:
+                fuzzy_score = matched_weight / total_weight
+        score = lexical_score + (0.35 * fuzzy_score)
         if score > 0:
             item = dict(row)
             item["score"] = round(score, 6)
+            item["lexical_score"] = round(lexical_score, 6)
+            item["character_score"] = round(fuzzy_score, 6)
             scored.append(item)
     scored.sort(key=lambda item: item["score"], reverse=True)
     return scored[:limit]
-
 
 def list_evidence(db):
     rows = db.execute("""SELECT s.*,COUNT(p.id) AS passage_count
