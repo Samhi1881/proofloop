@@ -86,3 +86,16 @@ The input has an `annotations` array. Each entry requires `case_id`, a pseudonym
 - Retrieval is still corpus-wide and in-process, so it is intended for a small prototype corpus.
 - Cross-language semantic retrieval, transliteration-aware matching, source authority scoring, contradiction-aware ranking, and retrieval benchmarks remain future work.
 - Evaluate recall@k, MRR/nDCG, evidence sufficiency, and per-language performance on a held-out, human-reviewed query set before making quality claims.
+
+
+### Exporting human-adjudicated verification reviews
+
+The read-only endpoint `GET /api/v1/evaluations/verification-dataset` exports a benchmark-shaped JSON payload from persisted human reviews. It maps `CONFIRMED` to `CONTRADICTED` and `INSUFFICIENT_EVIDENCE` to `INSUFFICIENT_EVIDENCE`. It deliberately excludes `OVERTURNED`, because that decision alone cannot distinguish a supported claim from one with insufficient evidence. Reviews without an explicit non-default reviewer label or a written rationale are excluded and counted in the response.
+
+The returned `dataset` and `cases` can be saved as a JSON file and evaluated with:
+
+```powershell
+python scripts/evaluate_verification.py path/to/export.json --require-human-labels --output verification-results.json
+```
+
+Important limitations: reviewer labels are self-reported, not authenticated identities; this endpoint does not independently validate annotator credentials or adjudication quality. The strict evaluator validates the presence of provenance fields, not their truth. Treat the export as a curated internal review dataset until reviewer identity, annotation protocol, and adjudication quality have been independently established. The export is read-only and does not alter stored reviews.
