@@ -19,25 +19,46 @@ def tokenise(value: str) -> list[str]:
     return re.findall(r"[\w]+", value.casefold(), flags=re.UNICODE)
 
 
-def split_passages(text: str, max_chars: int = 900) -> list[str]:
-    paragraphs = [part.strip() for part in re.split(r"\n\s*\n", text) if part.strip()]
+def split_passages(text: str, max_chars: int = 900, overlap_chars: int = 120) -> list[str]:
+    if max_chars < 100 or overlap_chars < 0 or overlap_chars >= max_chars:
+        raise ValueError("Passage size must be at least 100 characters and overlap smaller than passage size.")
+    paragraphs = [part.strip() for part in re.split(r"\\n\\s*\\n", text) if part.strip()]
     passages = []
+
+    def append_bounded(value: str):
+        remaining = value.strip()
+        while len(remaining) > max_chars:
+            boundary = remaining.rfind(" ", 0, max_chars + 1)
+            if boundary < max_chars // 2:
+                boundary = max_chars
+            chunk = remaining[:boundary].strip()
+            if chunk:
+                passages.append(chunk)
+            next_start = max(1, boundary - overlap_chars)
+            remaining = remaining[next_start:].lstrip()
+        if remaining:
+            passages.append(remaining)
+
     for paragraph in paragraphs:
         if len(paragraph) <= max_chars:
             passages.append(paragraph)
             continue
-        sentences = re.split(r"(?<=[.!?।])\s+", paragraph)
+        sentences = re.split(r"(?<=[.!?।])\\s+", paragraph)
         current = ""
         for sentence in sentences:
-            if current and len(current) + len(sentence) + 1 > max_chars:
-                passages.append(current)
+            if len(sentence) > max_chars:
+                if current:
+                    append_bounded(current)
+                    current = ""
+                append_bounded(sentence)
+            elif current and len(current) + len(sentence) + 1 > max_chars:
+                append_bounded(current)
                 current = sentence
             else:
                 current = f"{current} {sentence}".strip()
         if current:
-            passages.append(current)
+            append_bounded(current)
     return passages
-
 
 def ensure_schema(db: sqlite3.Connection):
     db.executescript("""
