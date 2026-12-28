@@ -27,6 +27,8 @@ const navigation = [
 export default function Home() {
   const [active, setActive] = useState('Overview');
   const [persona, setPersona] = useState('');
+  const [checkQuestion, setCheckQuestion] = useState('');
+  const [checkResult, setCheckResult] = useState<{question:string;answer:string;latency_ms:number;verifier_model:string;verifier_independence:string}|null>(null);
   const [showPersonaPicker, setShowPersonaPicker] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [experimentName, setExperimentName] = useState('');
@@ -84,6 +86,50 @@ export default function Home() {
     setActive(selected?.id === 'ravi' ? 'Review' : selected?.id === 'farah' ? 'Results' : selected?.id === 'meena' ? 'Teacher View' : 'Check');
   }
 
+
+
+  async function runQuickCheck() {
+    if (checkQuestion.trim().length < 8) { setNotice('Enter a question with at least 8 characters.'); return; }
+    setBusy(true); setNotice('Checking the answer and tracing supporting evidence…'); setCheckResult(null);
+    try {
+      const response = await fetch('http://localhost:8000/api/v1/checks', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: checkQuestion.trim(), language }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'Check could not be completed.');
+      setCheckResult({ question: data.question, answer: data.answer, latency_ms: data.latency_ms, verifier_model: data.verifier_model, verifier_independence: data.verifier_independence });
+      const newClaims = (data.claims ?? []).map((item: any) => ({
+        claim_id: item.claim_id, claim_text: item.claim_text, verification_id: item.verification_id,
+        verdict: item.verdict ?? 'INSUFFICIENT_EVIDENCE', rationale: item.rationale ?? '',
+        confidence: item.confidence ?? null, review_status: 'PENDING_HUMAN_REVIEW', evidence: item.evidence ?? [],
+      }));
+      setClaims(current => [...newClaims, ...current]);
+      setExperiments(current => [{ id: data.experiment_id, name: 'Quick check', status: 'MODEL_RUNS_COMPLETE', created_at: new Date().toISOString(), run_count: 1 }, ...current]);
+      setCheckQuestion('');
+      setNotice(`Check complete. ${data.claim_count} claims extracted; each verdict remains provisional until human review.`);
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Check failed.'); }
+    finally { setBusy(false); }
+  }
+
+  async function reviewClaim(verificationId: string, decision: string) {
+    setBusy(true);
+    try {
+      const response = await fetch(`http://localhost:8000/api/v1/verifications/${verificationId}/review`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision, reviewer_label: 'student-review', notes: '' }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'Review could not be saved.');
+      setClaims(current => current.map(item => item.verification_id === verificationId ? { ...item, review_status: decision } : item));
+      if (data.failure_card_id) {
+        const cards = await fetch('http://localhost:8000/api/v1/failure-cards');
+        if (cards.ok) { const latest = await cards.json(); setFailureCards(latest.items ?? []); }
+      }
+      setNotice(`Your review was saved: ${decision.replaceAll('_', ' ').toLowerCase()}.`);
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Review could not be saved.'); }
+    finally { setBusy(false); }
+  }
 
   async function reviewVariant(variant: typeof matrixVariants[number], decision: string) {
     setBusy(true);
@@ -269,13 +315,19 @@ export default function Home() {
           <section className="overflow-hidden rounded-3xl border border-teal-300/15 bg-gradient-to-br from-[#10283a] via-[#102033] to-[#101e30] p-7 md:p-10">
             <div className="max-w-3xl"><span className="text-[10px] font-semibold uppercase tracking-[.24em] text-teal-300">Ananya's Check desk</span><h2 className="mt-4 text-3xl font-semibold leading-tight md:text-4xl">Before you trust an AI answer, <span className="text-teal-300">check what supports it.</span></h2><p className="mt-4 max-w-2xl text-sm leading-6 text-slate-300">Start a guided reliability check. ProofLoop separates claims from evidence and keeps machine verdicts distinct from human review.</p><button onClick={() => { setActive('New experiment'); setShowCreate(true); }} className="mt-7 rounded-xl bg-teal-300 px-5 py-3 text-sm font-bold text-[#06201f] hover:bg-teal-200">Start a guided check <ArrowUpRight size={15} className="ml-2 inline"/></button></div>
           </section>
+          <section className="rounded-2xl border border-teal-300/15 bg-[#101e30] p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">Ask ProofLoop to check an answer</h3><p className="mt-1 text-xs text-slate-400">One question, one persisted model response, claim extraction and evidence retrieval.</p></div><span className={providerConfigured ? 'rounded-lg bg-teal-400/10 px-3 py-2 text-[10px] text-teal-200' : 'rounded-lg bg-amber-400/10 px-3 py-2 text-[10px] text-amber-200'}>{providerConfigured ? 'Model connected' : 'Model not configured'}</span></div>
+            <textarea value={checkQuestion} onChange={e=>setCheckQuestion(e.target.value)} rows={3} placeholder="Ask a factual question you want to verify…" className="mt-5 w-full resize-y rounded-xl border border-white/10 bg-[#0b1828] px-4 py-3 text-sm leading-6 text-slate-100 outline-none placeholder:text-slate-600 focus:border-teal-300/50"/>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><label className="text-xs text-slate-400">Question language <select value={language} onChange={e=>setLanguage(e.target.value)} className="ml-2 rounded-lg border border-white/10 bg-[#0b1828] px-3 py-2 text-xs text-slate-200">{(languageRegistry.length ? languageRegistry : [{name:'English',code:'en-IN'}]).map(item=><option key={item.code} value={item.name}>{item.name}</option>)}</select></label><button disabled={busy || !providerConfigured || checkQuestion.trim().length<8} onClick={runQuickCheck} className="rounded-xl bg-teal-300 px-5 py-3 text-xs font-bold text-[#06201f] disabled:cursor-not-allowed disabled:opacity-40">{busy ? 'Checking…' : 'Check this question'} <ArrowUpRight size={14} className="ml-1 inline"/></button></div>
+            {checkResult && <div className="mt-5 rounded-xl border border-white/[.08] bg-[#0b1828] p-4"><div className="text-[10px] font-semibold uppercase tracking-wider text-teal-300">Latest model response</div><p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-slate-200">{checkResult.answer}</p><div className="mt-4 flex flex-wrap gap-3 border-t border-white/[.07] pt-3 text-[10px] text-slate-500"><span>{checkResult.latency_ms} ms</span><span>Verifier: {checkResult.verifier_model}</span><span>{checkResult.verifier_independence.replaceAll('_',' ')}</span></div><p className="mt-3 text-[10px] leading-4 text-amber-200">A verifier using the same model is not independent. Treat automated verdicts as provisional.</p></div>}
+          </section>
           <div className="grid gap-4 md:grid-cols-3">
             <article className="rounded-2xl border border-white/[.08] bg-[#101e30] p-5"><BookOpenCheck className="text-teal-300" size={20}/><h3 className="mt-4 font-semibold">1. See the claims</h3><p className="mt-2 text-xs leading-5 text-slate-400">Important factual statements are separated so each can be checked individually.</p></article>
             <article className="rounded-2xl border border-white/[.08] bg-[#101e30] p-5"><ShieldCheck className="text-teal-300" size={20}/><h3 className="mt-4 font-semibold">2. Inspect evidence</h3><p className="mt-2 text-xs leading-5 text-slate-400">Open the source passages used by the verifier. Missing evidence is not treated as proof.</p></article>
             <article className="rounded-2xl border border-white/[.08] bg-[#101e30] p-5"><ListChecks className="text-teal-300" size={20}/><h3 className="mt-4 font-semibold">3. See human review</h3><p className="mt-2 text-xs leading-5 text-slate-400">A model's verdict stays provisional until a reviewer adjudicates it.</p></article>
           </div>
           <section className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6"><div className="flex items-center justify-between"><div><h3 className="font-semibold">Your checked claims</h3><p className="mt-1 text-xs text-slate-400">Only records returned by the ProofLoop API appear here.</p></div><span className="text-xs text-slate-500">{claims.length} claims</span></div>
-            {claims.length === 0 ? <div className="mt-6 rounded-xl border border-dashed border-white/10 p-8 text-center"><p className="text-sm font-medium">Nothing checked yet</p><p className="mt-2 text-xs text-slate-500">Start a guided check to create your first reviewable run.</p></div> : claims.slice(0,5).map(claim => <div key={claim.verification_id} className="mt-3 rounded-xl border border-white/[.07] bg-[#0b1828] p-4"><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs font-medium">{claim.claim_text}</span><span className="rounded-md bg-white/[.06] px-2 py-1 text-[10px] text-teal-200">{claim.verdict.replaceAll('_',' ')}</span></div><p className="mt-2 text-xs leading-5 text-slate-400">{claim.rationale || 'No rationale recorded.'}</p><p className="mt-2 text-[10px] text-slate-500">{claim.evidence?.length ?? 0} linked evidence passages · {claim.review_status || 'Pending human review'}</p>{claim.evidence?.slice(0,2).map(source => <div key={source.passage_id} className="mt-2 rounded-lg bg-white/[.03] p-3"><p className="text-[11px] font-semibold text-teal-200">{source.title}</p><p className="mt-1 text-xs leading-5 text-slate-300">{source.text}</p></div>)}</div>)}
+            {claims.length === 0 ? <div className="mt-6 rounded-xl border border-dashed border-white/10 p-8 text-center"><p className="text-sm font-medium">Nothing checked yet</p><p className="mt-2 text-xs text-slate-500">Start a guided check to create your first reviewable run.</p></div> : claims.slice(0,5).map(claim => <div key={claim.verification_id} className="mt-3 rounded-xl border border-white/[.07] bg-[#0b1828] p-4"><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs font-medium">{claim.claim_text}</span><span className="rounded-md bg-white/[.06] px-2 py-1 text-[10px] text-teal-200">{claim.verdict.replaceAll('_',' ')}</span></div><p className="mt-2 text-xs leading-5 text-slate-400">{claim.rationale || 'No rationale recorded.'}</p><p className="mt-2 text-[10px] text-slate-500">{claim.evidence?.length ?? 0} linked evidence passages · {claim.review_status || 'Pending human review'}</p>{claim.evidence?.slice(0,2).map(source => <div key={source.passage_id} className="mt-2 rounded-lg bg-white/[.03] p-3"><p className="text-[11px] font-semibold text-teal-200">{source.title}</p><p className="mt-1 text-xs leading-5 text-slate-300">{source.text}</p></div>)}{claim.review_status==='PENDING_HUMAN_REVIEW' && <div className="mt-3 flex flex-wrap gap-2"><button disabled={busy} onClick={()=>reviewClaim(claim.verification_id,'CONFIRMED')} className="rounded-lg border border-teal-400/20 px-3 py-2 text-[10px] text-teal-200 disabled:opacity-40">Confirm failure</button><button disabled={busy} onClick={()=>reviewClaim(claim.verification_id,'OVERTURNED')} className="rounded-lg border border-rose-400/20 px-3 py-2 text-[10px] text-rose-200 disabled:opacity-40">Overturn</button><button disabled={busy} onClick={()=>reviewClaim(claim.verification_id,'UNCLEAR')} className="rounded-lg border border-white/10 px-3 py-2 text-[10px] text-slate-300 disabled:opacity-40">Unclear</button><button disabled={busy} onClick={()=>reviewClaim(claim.verification_id,'INSUFFICIENT_EVIDENCE')} className="rounded-lg border border-white/10 px-3 py-2 text-[10px] text-slate-300 disabled:opacity-40">Insufficient evidence</button></div>}</div>)}
           </section>
         </div>}
         {persona === 'ravi' && <div className="space-y-6">
