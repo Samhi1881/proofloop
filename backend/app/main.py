@@ -32,9 +32,26 @@ DEFAULT_MODEL = os.getenv("OPENAI_MODEL", "sarvam-105b" if IS_SARVAM else "")
 API_MODE = os.getenv("OPENAI_API_MODE", "chat_completions" if IS_SARVAM else "responses").strip().lower()
 
 app = FastAPI(title="ProofLoop API", version="0.2.0", description="Evidence-grounded multilingual GenAI reliability experiments")
+
+
+def configured_cors_origins(value: str | None = None) -> list[str]:
+    raw = value if value is not None else os.getenv(
+        "PROOFLOOP_CORS_ORIGINS",
+        "http://localhost:3000,http://127.0.0.1:3000",
+    )
+    origins = [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
+    if not origins:
+        raise RuntimeError("PROOFLOOP_CORS_ORIGINS must contain at least one explicit origin.")
+    if "*" in origins:
+        raise RuntimeError("Wildcard CORS origins are not allowed while credentials are enabled.")
+    if any(not re.match(r"^https?://[^/]+$", origin, flags=re.IGNORECASE) for origin in origins):
+        raise RuntimeError("Each CORS origin must be an explicit HTTP or HTTPS origin without a path.")
+    return list(dict.fromkeys(origins))
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=os.getenv("PROOFLOOP_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(","),
+    allow_origins=configured_cors_origins(),
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
@@ -115,8 +132,10 @@ class VariantReview(BaseModel):
 @contextmanager
 def connection():
     DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(DATABASE_PATH)
+    db = sqlite3.connect(DATABASE_PATH, timeout=5.0)
     db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys = ON")
+    db.execute("PRAGMA busy_timeout = 5000")
     try:
         yield db
         db.commit()
