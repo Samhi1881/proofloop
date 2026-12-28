@@ -64,6 +64,21 @@ def test_evidence_ingest_and_bm25_search(tmp_path, monkeypatch):
         assert search.json()["items"][0]["title"] == "Official sample source"
 
 
+def test_evidence_search_tolerates_small_same_script_spelling_variation(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "fuzzy-evidence-test.db")
+    with TestClient(main.app) as client:
+        added = client.post("/api/v1/evidence", json={
+            "title": "Handwashing guidance",
+            "text": "Regular handwashing with soap and clean water helps remove germs and reduce infection spread."
+        })
+        assert added.status_code == 201
+        result = client.get("/api/v1/evidence/search", params={"q": "handwashng"})
+        assert result.status_code == 200
+        assert result.json()["count"] >= 1
+        assert result.json()["items"][0]["title"] == "Handwashing guidance"
+        assert result.json()["items"][0]["character_score"] > 0
+
+
 def test_evidence_chunker_respects_paragraph_boundaries():
     from app.reliability import split_passages
 
