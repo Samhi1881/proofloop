@@ -71,7 +71,9 @@ def test_claim_pipeline_with_mocked_model(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "DEFAULT_MODEL", "test-model")
     replies = [
         '{"claims":[{"claim_text":"The capital of France is Lyon.","language":"English","entities":["France","Lyon"],"confidence":0.9}]}',
-        '{"verdict":"CONTRADICTED","rationale":"The supplied source states Paris, not Lyon.","confidence":0.99,"evidence_ids":["PLACEHOLDER"]}'
+        '{"verdict":"CONTRADICTED","rationale":"The supplied source states Paris, not Lyon.","confidence":0.99,"evidence_ids":["PLACEHOLDER"]}',
+        'The capital of France is Paris, according to [EVIDENCE_ID].',
+        '{"verdict":"SUPPORTED","rationale":"The corrected statement is supported by the source."}'
     ]
     async def fake_completion(messages, model, temperature=0.2):
         value = replies.pop(0)
@@ -98,5 +100,12 @@ def test_claim_pipeline_with_mocked_model(tmp_path, monkeypatch):
         review = client.post(f"/api/v1/verifications/{verification_id}/review", json={"decision":"CONFIRMED","reviewer_label":"test-reviewer","notes":"Confirmed against provided source."})
         assert review.status_code == 201
         assert review.json()["failure_card_id"].startswith("FC-")
+        failure_id = review.json()["failure_card_id"]
+        corrected = client.post(f"/api/v1/failure-cards/{failure_id}/correct", json={})
+        assert corrected.status_code == 201
+        correction_id = corrected.json()["correction_id"]
+        retested = client.post(f"/api/v1/corrections/{correction_id}/retest", json={})
+        assert retested.status_code == 201
+        assert retested.json()["verdict"] == "SUPPORTED"
         cards = client.get("/api/v1/failure-cards")
         assert cards.json()["count"] == 1
