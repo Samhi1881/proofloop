@@ -146,7 +146,7 @@ async def verify_run(run_id: str):
     prompt = ("Extract at most 8 high-value, atomic, independently verifiable factual claims from the response. "
         "Prefer central factual assertions that directly answer the question. Exclude explanations, examples, caveats, opinions, headings, citations, repeated claims and sentence fragments. "
         "Each claim must be a complete standalone proposition with enough context to be checked without the surrounding paragraph. Preserve the claim language. "
-        "Return JSON only: {claims:[{claim_text,language,entities,confidence}]}. Never split one proposition into several fragments and never invent a claim. RESPONSE:\\n" + run["response"])
+        "For each claim, include source_quote copied exactly from the response, without paraphrasing. Return JSON only: {claims:[{claim_text,source_quote,language,entities,confidence}]}. Never split one proposition into several fragments and never invent a claim. RESPONSE:\\n" + run["response"])
     raw, _ = await chat_completion([{"role":"system","content":"You are a conservative claim-selection component. Extract only central factual propositions. Return valid JSON and no more than 8 claims."},{"role":"user","content":prompt}],extraction_model,0.0)
     claims = parse_json(raw).get("claims")
     if not isinstance(claims,list): raise HTTPException(status_code=502,detail="Invalid claims array.")
