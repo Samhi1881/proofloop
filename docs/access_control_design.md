@@ -30,6 +30,12 @@ Use a single-workspace, multi-user model with explicit workspace membership rath
 7. **Provider credentials:** keep provider credentials server-side. Workspace-level provider configuration must be encrypted at rest or supplied through deployment secrets.
 8. **Abuse controls:** after identity exists, add per-user and per-workspace quotas and distributed rate limiting backed by shared storage. Keep request-body and per-experiment call limits as separate coarse safeguards.
 
+## Implemented groundwork (not authentication)
+
+The backend now creates provider-neutral users, workspaces, workspace_memberships, auth_sessions, and audit_events tables during database initialization. Membership roles and status values are constrained by SQLite, normalized email and session-token hashes have uniqueness constraints, foreign keys are enabled by the existing connection helper, and audit events are append-only via database triggers. Schema creation is idempotent and covered by backend tests.
+
+This is only the identity data model. No login, OIDC callback, password verification, cookie issuance, CSRF validation, current-user dependency, route authorization, workspace ownership on existing business tables, or tenant isolation is enabled. Existing API routes remain unauthenticated. Do not treat the new tables as a security boundary or expose the service publicly.
+
 ## Migration sequence
 
 Before planning a migration, run the read-only inventory from `backend/`: `python scripts/inspect_access_control.py /path/to/proofloop.db`. It reports table names, column names, foreign-key relationships, row counts, and ownership gaps without printing row contents or modifying the database. The inventory is a planning aid, not proof of tenant isolation.
