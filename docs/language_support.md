@@ -22,3 +22,24 @@ Track language identification, token-level identification, script detection, Rom
 | Mixed native/Roman scripts | Experimental architecture target | Requires script and token-level evaluation |
 
 Language combinations are configurable; do not hard-code a single Indian language. Preserve original user text through every pipeline stage. Optional transliteration or translation may assist retrieval but must remain traceable to the original input.
+
+## Human language-equivalence review
+
+Generated variants are drafts and must not be used as validated language examples until a qualified fluent reviewer evaluates them against the approved source question.
+
+The review endpoint is:
+
+`PATCH /api/v1/experiments/{experiment_id}/matrix/{variant_id}/review`
+
+Required JSON fields:
+
+- `decision`: `APPROVED`, `REJECTED`, `UNCLEAR`, or `WRONG_TRANSLATION`.
+- `reviewer_id`: a distinct reviewer label or handle (not a generic placeholder).
+- `reviewer_notes`: a rationale of at least 12 non-whitespace characters.
+- `corrected_text`: optional, but required and non-blank when the decision is `WRONG_TRANSLATION`.
+
+Reviewers should explicitly inspect preservation of named entities, dates, quantities, negation, uncertainty, presuppositions, and task difficulty. For code-mixed and Romanized text, record whether the intended language mixture and meaning are natural and preserved. A machine-generated variant is never self-approving.
+
+Reviewer labels are self-reported in this research prototype; they are not authenticated identities. This workflow therefore provides traceable review metadata, not proof of reviewer credentials or independence. Production deployments need authenticated reviewer accounts, role controls, and an auditable reviewer qualification process.
+
+A language profile is only considered evaluated when actual human-reviewed examples and a documented evaluation are available. Provider capability, generated variants, and synthetic tests do not establish language accuracy.
