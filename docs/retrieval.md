@@ -99,3 +99,6 @@ python scripts/evaluate_verification.py path/to/export.json --require-human-labe
 ```
 
 Important limitations: reviewer labels are self-reported, not authenticated identities; this endpoint does not independently validate annotator credentials or adjudication quality. The strict evaluator validates the presence of provenance fields, not their truth. Treat the export as a curated internal review dataset until reviewer identity, annotation protocol, and adjudication quality have been independently established. The export is read-only and does not alter stored reviews.
+
+
+The review API enforces this requirement server-side as well: a non-generic reviewer handle and a written rationale of at least 12 characters are required. Frontend validation is only a usability aid; direct API clients cannot create benchmark-eligible reviews with blank or generic provenance fields.
