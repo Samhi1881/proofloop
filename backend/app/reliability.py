@@ -150,6 +150,30 @@ def add_evidence(db, title: str, text: str, source_url: str = "",
     return source_id, len(passages), False
 
 
+def claim_is_duplicate(candidate: str, existing: list[str], threshold: float = 0.92) -> bool:
+    """Detect exact and near-identical claim repeats without merging polarity changes."""
+    def terms(value):
+        return set(tokenise(value))
+
+    candidate_terms = terms(candidate)
+    if not candidate_terms:
+        return True
+    negation_terms = {"no", "not", "never", "neither", "without", "cannot", "can't", "doesn't", "isn't", "aren't", "wasn't", "weren't", "n't"}
+    candidate_negated = bool(candidate_terms & negation_terms)
+    for prior in existing:
+        prior_terms = terms(prior)
+        if not prior_terms:
+            continue
+        if bool(prior_terms & negation_terms) != candidate_negated:
+            continue
+        if candidate_terms == prior_terms:
+            return True
+        overlap = len(candidate_terms & prior_terms) / max(len(candidate_terms | prior_terms), 1)
+        if overlap >= threshold:
+            return True
+    return False
+
+
 def character_ngrams(value: str, n: int = 3) -> set[str]:
     grams = set()
     for token in tokenise(value):
