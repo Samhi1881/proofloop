@@ -67,7 +67,7 @@ def test_evidence_ingest_and_bm25_search(tmp_path, monkeypatch):
 def test_evidence_chunker_respects_paragraph_boundaries():
     from app.reliability import split_passages
 
-    text = ("First paragraph has a complete sentence. Second sentence stays nearby.\\n\\n"
+    text = ("First paragraph has a complete sentence. Second sentence stays nearby.\n\n"
             "Second paragraph starts independently and should not be merged backward.")
     passages = split_passages(text)
     assert len(passages) == 2
