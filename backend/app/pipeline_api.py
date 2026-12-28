@@ -332,13 +332,11 @@ def review_claim(verification_id: str,payload: ReviewCreate):
 
 @router.get("/evaluations/verification-dataset")
 def export_adjudicated_verification_dataset():
-    """Export only unambiguous, reasoned human review outcomes for benchmark curation."""
+    """Export only consensus or third-party-adjudicated, reasoned human labels."""
     with connection() as db:
-        rows=db.execute("""
-            SELECT v.id AS verification_id,v.verdict AS predicted_verdict,
-                c.id AS claim_id,c.claim_text,c.language,
-                q.language_profile,
-                h.decision,h.reviewer_label,h.notes,h.created_at AS annotated_at,
+        verifications = db.execute("""
+            SELECT v.id AS verification_id, v.verdict AS predicted_verdict, v.status,
+                c.id AS claim_id, c.claim_text, c.language, q.language_profile,
                 r.response,
                 COALESCE((
                     SELECT GROUP_CONCAT(DISTINCT s.id)
@@ -346,68 +344,106 @@ def export_adjudicated_verification_dataset():
                     JOIN evidence_passages p ON p.id=ce.passage_id
                     JOIN evidence_sources s ON s.id=p.source_id
                     WHERE ce.claim_id=c.id
-                ),'NO_CITED_SOURCE') AS source_ids,
+                ), 'NO_CITED_SOURCE') AS source_ids,
                 COALESCE((
                     SELECT GROUP_CONCAT(DISTINCT s.source_type)
                     FROM claim_evidence ce
                     JOIN evidence_passages p ON p.id=ce.passage_id
                     JOIN evidence_sources s ON s.id=p.source_id
                     WHERE ce.claim_id=c.id
-                ),'no_cited_evidence') AS evidence_types,
+                ), 'no_cited_evidence') AS evidence_types,
                 COALESCE((
-                    SELECT GROUP_CONCAT(p.text,'\\n\\n')
+                    SELECT GROUP_CONCAT(p.text, '\\n\\n')
                     FROM claim_evidence ce
                     JOIN evidence_passages p ON p.id=ce.passage_id
                     WHERE ce.claim_id=c.id
-                ),'No evidence passage was cited for this adjudication.') AS evidence_text
-            FROM human_reviews h
-            JOIN verifications v ON v.id=h.verification_id
+                ), 'No evidence passage was cited for this adjudication.') AS evidence_text
+            FROM verifications v
             JOIN claims c ON c.id=v.claim_id
             JOIN model_runs r ON r.id=c.run_id
             JOIN questions q ON q.id=r.question_id
-            WHERE h.decision IN ('CONFIRMED','INSUFFICIENT_EVIDENCE')
-                AND v.status=h.decision
-                AND (SELECT COUNT(*) FROM human_reviews h2 WHERE h2.verification_id=v.id) IN (2,3)
-                AND h.id=(SELECT h3.id FROM human_reviews h3 WHERE h3.verification_id=v.id ORDER BY h3.created_at DESC,h3.id DESC LIMIT 1)
-            ORDER BY h.created_at,v.id
+            WHERE v.status IN ('CONFIRMED', 'INSUFFICIENT_EVIDENCE', 'OVERTURNED')
+            ORDER BY v.created_at, v.id
         """).fetchall()
-    cases=[]
-    excluded={"missing_reviewer_label":0,"missing_adjudication_rationale":0}
-    for row in rows:
-        item=dict(row)
-        reviewer=(item.get("reviewer_label") or "").strip()
-        rationale=(item.get("notes") or "").strip()
-        if not reviewer or reviewer.casefold()=="reviewer":
-            excluded["missing_reviewer_label"]+=1
+        reviews_by_verification = {}
+        for row in verifications:
+            reviews_by_verification[row["verification_id"]] = [
+                dict(review) for review in db.execute(
+                    "SELECT id, decision, reviewer_label, notes, created_at FROM human_reviews WHERE verification_id=? ORDER BY created_at, id",
+                    (row["verification_id"],)
+                ).fetchall()
+            ]
+
+    cases = []
+    excluded = {
+        "wrong_review_count": 0,
+        "reviewer_disagreement": 0,
+        "missing_reviewer_label": 0,
+        "missing_adjudication_rationale": 0,
+        "invalid_adjudication_sequence": 0
+    }
+    for row in verifications:
+        reviews = reviews_by_verification[row["verification_id"]]
+        if len(reviews) not in (2, 3):
+            excluded["wrong_review_count"] += 1
             continue
-        if not rationale:
-            excluded["missing_adjudication_rationale"]+=1
+
+        labels = [str(item["reviewer_label"] or "").strip() for item in reviews]
+        rationales = [str(item["notes"] or "").strip() for item in reviews]
+        if any(not label or label.casefold() in {"reviewer", "student-review", "language-reviewer", "anonymous"} for label in labels):
+            excluded["missing_reviewer_label"] += 1
             continue
-        gold="CONTRADICTED" if item["decision"]=="CONFIRMED" else "INSUFFICIENT_EVIDENCE"
+        if any(not rationale for rationale in rationales):
+            excluded["missing_adjudication_rationale"] += 1
+            continue
+        if len(set(label.casefold() for label in labels)) != len(labels):
+            excluded["invalid_adjudication_sequence"] += 1
+            continue
+
+        decisions = [item["decision"] for item in reviews]
+        if len(reviews) == 2:
+            if decisions[0] != decisions[1]:
+                excluded["reviewer_disagreement"] += 1
+                continue
+            final_review = reviews[0]
+            final_decision = decisions[0]
+        else:
+            if decisions[0] == decisions[1] or decisions[2] not in {"CONFIRMED", "INSUFFICIENT_EVIDENCE"}:
+                excluded["invalid_adjudication_sequence"] += 1
+                continue
+            final_review = reviews[2]
+            final_decision = decisions[2]
+
+        if final_decision == "OVERTURNED":
+            continue
+        if row["status"] != final_decision:
+            excluded["invalid_adjudication_sequence"] += 1
+            continue
+        gold = "CONTRADICTED" if final_decision == "CONFIRMED" else "INSUFFICIENT_EVIDENCE"
         cases.append({
-            "case_id":item["verification_id"],
-            "claim":item["claim_text"],
-            "evidence":item["evidence_text"],
-            "gold_verdict":gold,
-            "predicted_verdict":item["predicted_verdict"],
-            "evidence_cited":item["source_ids"]!="NO_CITED_SOURCE",
-            "language":item["language"] if item["language"] and item["language"]!="unknown" else item["language_profile"],
-            "evidence_type":item["evidence_types"],
-            "annotation_status":"ADJUDICATED",
-            "source_id":item["source_ids"],
-            "annotator_id":reviewer,
-            "annotated_at":item["annotated_at"],
-            "adjudication_rationale":rationale
+            "case_id": row["verification_id"],
+            "claim": row["claim_text"],
+            "evidence": row["evidence_text"],
+            "gold_verdict": gold,
+            "predicted_verdict": row["predicted_verdict"],
+            "evidence_cited": row["source_ids"] != "NO_CITED_SOURCE",
+            "language": row["language"] if row["language"] and row["language"] != "unknown" else row["language_profile"],
+            "evidence_type": row["evidence_types"],
+            "annotation_status": "ADJUDICATED",
+            "source_id": row["source_ids"],
+            "annotator_id": final_review["reviewer_label"],
+            "annotated_at": final_review["created_at"],
+            "adjudication_rationale": final_review["notes"]
         })
     return {
-        "dataset":{"name":"ProofLoop human-adjudicated verification reviews","version":"1.0"},
-        "cases":cases,
-        "count":len(cases),
-        "excluded":excluded,
-        "limitations":[
-            "Only two-review consensus cases and cases resolved by a third reviewer are exported; unresolved disagreements and single-review cases remain excluded.",
+        "dataset": {"name": "ProofLoop human-adjudicated verification reviews", "version": "1.1"},
+        "cases": cases,
+        "count": len(cases),
+        "excluded": excluded,
+        "limitations": [
+            "Two-review cases require agreement; three-review cases require a documented disagreement between the first two reviewers and a valid third-reviewer decision.",
             "OVERTURNED is excluded because it does not distinguish SUPPORTED from INSUFFICIENT_EVIDENCE.",
-            "Rows without an explicitly entered reviewer label or rationale are excluded.",
+            "Every participating reviewer must have a distinct non-generic label and a non-empty rationale.",
             "Reviewer labels are self-reported metadata, not authenticated identities; independently validate annotators before calling this an external human benchmark."
         ]
     }
