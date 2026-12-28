@@ -83,7 +83,6 @@ def test_claim_pipeline_with_mocked_model(tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline_api, "chat_completion", fake_completion)
     with TestClient(main.app) as client:
         experiment = client.post("/api/v1/experiments", json={"name":"Pipeline integration"}).json()
-        question = client.post(f"/api/v1/experiments/{experiment['id']}/questions/generate")
         # Insert a real test run directly; the provider call is mocked for deterministic integration coverage.
         with main.connection() as db:
             db.execute("INSERT INTO questions (id,experiment_id,question_text,language_profile,challenge_type,difficulty,expected_answer,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
