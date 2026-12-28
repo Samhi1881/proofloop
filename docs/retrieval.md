@@ -33,6 +33,19 @@ The API exposes the lexical and character contributions separately. The combined
 - Claim extraction is capped at eight propositions per response, removes exact repeats, and applies a conservative token-overlap check for near-duplicates while preserving negation differences. This is a deterministic noise-reduction guard, not a semantic entailment or atomicity guarantee.
 - Confirming or overturning a contradiction requires linked evidence and a valid pending review.
 
+## Running a labelled retrieval evaluation
+
+The built-in `backend/scripts/evaluate_retrieval.py` is a tiny authored regression fixture. For a separately curated dataset, use:
+
+```bash
+cd backend
+python scripts/evaluate_retrieval_dataset.py path/to/dataset.json --k 5 --output retrieval-results.json
+```
+
+The JSON dataset has a `sources` array (each source has a unique `title`, `text`, and optional `language`) and a `queries` array (each query has `query`, optional `language`, and one or more `relevant_titles` matching source titles). The report includes aggregate metrics and separate query counts, Recall@K, MRR, and nDCG@K summaries for each query language.
+
+Keep evaluation queries and relevance labels held out from tuning. Label relevance with human reviewers and report dataset size, language/script, domain, and annotator agreement alongside scores. Per-language scores with very few queries are descriptive only; they are not evidence of broad language coverage.
+
 ## Current limitations and next research work
 
 - Evidence is manually curated; source URLs are metadata and are not fetched automatically.
