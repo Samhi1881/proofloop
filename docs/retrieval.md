@@ -59,6 +59,14 @@ python scripts/evaluate_verification.py path/to/verification-labels.json --outpu
 
 The report includes accuracy, macro-F1, per-class precision/recall/F1, a confusion matrix, evidence-citation rate, decision coverage (the share of cases receiving a definitive supported/contradicted verdict), selective accuracy among those definitive decisions, and the false-definitive rate on gold insufficient-evidence cases. Read coverage and selective accuracy together: a system can appear accurate by abstaining on most cases. This tool scores supplied predictions only; it does not call a verifier or independently determine whether a claim is true. Human labels should be adjudicated against the supplied evidence, with unclear or disputed cases resolved before inclusion.
 
+For a stricter human benchmark, start from `backend/evaluation/verification_human_template.json`, populate the dataset metadata and cases, then run:
+
+```bash
+python scripts/evaluate_verification.py path/to/human-benchmark.json --require-human-labels --output human-verification-results.json
+```
+
+Strict mode requires a dataset name/version and, for every case, `annotation_status: "ADJUDICATED"`, `source_id`, `annotator_id`, `annotated_at`, and a non-empty `adjudication_rationale`. It rejects draft or untraceable labels. The evaluator checks that provenance fields are present; it cannot prove that a named person performed the adjudication or that the rationale is correct. Keep reviewer identities pseudonymous in shared benchmark files and maintain consent/access controls for any identity mapping. The existing `verification_sample.json` is illustrative synthetic data and must not be run in strict human-benchmark mode or reported as human-validated performance.
+
 ## Current limitations and next research work
 
 - Evidence is manually curated; source URLs are metadata and are not fetched automatically.
