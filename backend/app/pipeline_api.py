@@ -118,7 +118,7 @@ def claims_for_experiment(experiment_id: str):
         items=[]
         for row in rows:
             item=dict(row)
-            evidence=db.execute("""SELECT p.id AS passage_id,p.text,p.source_id,p.rank,p.score,
+            evidence=db.execute("""SELECT e.id AS passage_id,e.text,e.source_id,p.rank,p.score,
                 s.title,s.source_url,s.publisher,s.language FROM claim_evidence p
                 JOIN evidence_passages e ON e.id=p.passage_id JOIN evidence_sources s ON s.id=e.source_id
                 WHERE p.claim_id=? ORDER BY p.rank""",(row["id"],)).fetchall()
