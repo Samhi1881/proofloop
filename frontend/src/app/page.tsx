@@ -54,6 +54,9 @@ export default function Home() {
   const [evidenceTitle, setEvidenceTitle] = useState('');
   const [evidenceText, setEvidenceText] = useState('');
   const [evidenceUrl, setEvidenceUrl] = useState('');
+  const [evidenceSources, setEvidenceSources] = useState<Array<{id:string;title:string;source_url:string;publisher:string;language:string;source_type:string;licence:string;passage_count:number;created_at:string}>>([]);
+  const [evidenceQuery, setEvidenceQuery] = useState('');
+  const [evidenceMatches, setEvidenceMatches] = useState<Array<{passage_id:string;title:string;source_url:string;publisher:string;language:string;text:string;score:number}>>([]);
   const [correctionDraft, setCorrectionDraft] = useState<{id:string;response:string}|null>(null);
   const [retestResult, setRetestResult] = useState('');
   const [teacherFilter, setTeacherFilter] = useState('ALL');
@@ -64,6 +67,7 @@ export default function Home() {
     if (savedPersona && personas.some(item => item.id === savedPersona)) { setPersona(savedPersona); setActive(savedPersona === 'ravi' ? 'Review' : savedPersona === 'farah' ? 'Results' : savedPersona === 'meena' ? 'Teacher View' : 'Check'); }
     else setShowPersonaPicker(true);
     fetch('http://localhost:8000/api/v1/languages').then(r => r.ok ? r.json() : {items:[]}).then(data => setLanguageRegistry(data.items ?? [])).catch(() => setLanguageRegistry([]));
+    fetch('http://localhost:8000/api/v1/evidence').then(r => r.ok ? r.json() : {items:[]}).then(data => setEvidenceSources(data.items ?? [])).catch(() => setEvidenceSources([]));
     fetch('http://localhost:8000/api/v1/experiments')
       .then(response => { if (!response.ok) throw new Error('API unavailable'); return response.json(); })
       .then(async data => {
@@ -233,8 +237,21 @@ export default function Home() {
       if (!response.ok) throw new Error(data.detail || 'Evidence import failed');
       setNotice(`Evidence source saved (${data.passage_count} passages).`);
       setEvidenceTitle(''); setEvidenceText(''); setEvidenceUrl('');
+      const refreshed = await fetch('http://localhost:8000/api/v1/evidence');
+      if (refreshed.ok) { const latest = await refreshed.json(); setEvidenceSources(latest.items ?? []); }
+      setEvidenceQuery(''); setEvidenceMatches([]);
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Evidence import failed.'); }
     finally { setBusy(false); }
+  }
+
+  async function searchEvidence() {
+    if (evidenceQuery.trim().length < 2) { setEvidenceMatches([]); return; }
+    try {
+      const response = await fetch(`http://localhost:8000/api/v1/evidence/search?q=${encodeURIComponent(evidenceQuery.trim())}&limit=10`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'Evidence search failed');
+      setEvidenceMatches(data.items ?? []);
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Evidence search failed.'); }
   }
 
   async function verifyRun(runId: string) {
@@ -357,6 +374,20 @@ export default function Home() {
             {evaluations.length===0 ? <p className="mt-5 text-xs text-slate-500">No experiment evaluation records available.</p> : evaluations.map(item=><article key={item.experiment_id} className="mt-4 rounded-xl border border-white/[.07] bg-[#0b1828] p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-xs font-semibold">{experiments.find(e=>e.id===item.experiment_id)?.name ?? item.experiment_id}</p><p className="mt-1 text-[10px] text-slate-500">{item.experiment_id} · {item.sample_size} human-labelled claims</p></div><span className={item.status==='MEASURED'?'text-[10px] text-teal-200':'text-[10px] text-amber-200'}>{item.status.replaceAll('_',' ')}</span></div>
               {item.sample_size===0 ? <p className="mt-3 text-xs text-slate-400">Not enough human labels to calculate evaluation metrics.</p> : <><div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">{[{name:'Precision',value:item.metrics.precision},{name:'Recall',value:item.metrics.recall},{name:'F1',value:item.metrics.f1},{name:'Accuracy',value:item.metrics.accuracy}].map(metric=><div key={metric.name} className="rounded-lg border border-white/[.06] p-3"><p className="text-[10px] text-slate-500">{metric.name}</p><p className="mt-2 text-lg font-semibold">{metric.value===null?'—':`${(metric.value*100).toFixed(1)}%`}</p></div>)}</div><p className="mt-3 text-[10px] text-slate-500">TP {item.denominators.tp} · FP {item.denominators.fp} · TN {item.denominators.tn} · FN {item.denominators.fn}</p></>}
             </article>)}
+          </section>
+          <section className="rounded-2xl border border-violet-300/15 bg-[#101e30] p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold">Curated evidence corpus</h3><p className="mt-1 text-xs text-slate-400">Add trusted source text, then search indexed passages. Only material you provide is indexed; no source is silently invented or scraped.</p></div><span className="rounded-lg border border-white/10 px-3 py-2 text-[10px] text-violet-200">{evidenceSources.length} sources · {evidenceSources.reduce((n,item)=>n+item.passage_count,0)} passages</span></div>
+            <div className="mt-5 grid gap-3">
+              <label className="text-xs text-slate-300">Source title<input value={evidenceTitle} onChange={e=>setEvidenceTitle(e.target.value)} placeholder="e.g. WHO — Diabetes fact sheet" className="mt-2 w-full rounded-lg border border-white/10 bg-[#0b1828] px-3 py-2.5 text-xs outline-none focus:border-violet-300/50"/></label>
+              <label className="text-xs text-slate-300">Source URL<input value={evidenceUrl} onChange={e=>setEvidenceUrl(e.target.value)} placeholder="https://…" className="mt-2 w-full rounded-lg border border-white/10 bg-[#0b1828] px-3 py-2.5 text-xs outline-none focus:border-violet-300/50"/></label>
+              <label className="text-xs text-slate-300">Evidence text <textarea value={evidenceText} onChange={e=>setEvidenceText(e.target.value)} rows={5} placeholder="Paste relevant source text with enough context to preserve meaning (minimum 30 characters)." className="mt-2 w-full rounded-lg border border-white/10 bg-[#0b1828] px-3 py-3 text-xs leading-5 outline-none focus:border-violet-300/50"/></label>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="text-[10px] text-slate-500">Use authoritative sources and respect their licence/terms. Retrieval currently uses lexical BM25, not semantic multilingual search.</p><button disabled={busy||evidenceTitle.trim().length<3||evidenceText.trim().length<30} onClick={addEvidence} className="rounded-lg bg-violet-300 px-4 py-2.5 text-xs font-bold text-[#17132c] disabled:opacity-40">{busy?'Saving…':'Add to evidence corpus'}</button></div>
+            <div className="mt-6 border-t border-white/[.07] pt-5"><h4 className="text-sm font-semibold">Search indexed evidence</h4><div className="mt-3 flex flex-col gap-2 sm:flex-row"><input value={evidenceQuery} onChange={e=>setEvidenceQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')searchEvidence();}} placeholder="Search a claim or key phrase…" className="min-w-0 flex-1 rounded-lg border border-white/10 bg-[#0b1828] px-3 py-2.5 text-xs outline-none focus:border-violet-300/50"/><button onClick={searchEvidence} disabled={evidenceQuery.trim().length<2} className="rounded-lg border border-violet-300/20 px-4 py-2.5 text-xs text-violet-200 disabled:opacity-40">Search passages</button></div>
+              {evidenceMatches.length>0&&<div className="mt-3 space-y-2">{evidenceMatches.map(item=><article key={item.passage_id} className="rounded-lg border border-white/[.07] bg-[#0b1828] p-3"><div className="flex flex-wrap justify-between gap-2"><b className="text-xs text-violet-200">{item.title}</b><span className="text-[10px] text-slate-500">BM25 score {item.score}</span></div><p className="mt-2 text-xs leading-5 text-slate-300">{item.text}</p>{item.source_url&&<a href={item.source_url} target="_blank" rel="noreferrer" className="mt-2 inline-block text-[10px] text-violet-200 underline">Open source</a>}</article>)}</div>}
+              {evidenceQuery.trim().length>=2&&evidenceMatches.length===0&&<p className="mt-3 text-xs text-slate-500">No matching passages yet. Add relevant source material above, then search again.</p>}
+            </div>
+            <div className="mt-5 border-t border-white/[.07] pt-5"><h4 className="text-sm font-semibold">Indexed sources</h4>{evidenceSources.length===0?<p className="mt-3 rounded-lg border border-dashed border-white/10 p-4 text-xs text-slate-500">Evidence corpus is empty. Add a curated source to begin building a traceable knowledge base.</p>:<div className="mt-3 space-y-2">{evidenceSources.map(source=><div key={source.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/[.07] bg-[#0b1828] p-3"><div><p className="text-xs font-medium">{source.title}</p><p className="mt-1 text-[10px] text-slate-500">{source.publisher||'Publisher not recorded'} · {source.language} · {source.id}</p>{source.source_url&&<a href={source.source_url} target="_blank" rel="noreferrer" className="mt-1 inline-block text-[10px] text-violet-200 underline">View source</a>}</div><span className="text-[10px] text-slate-400">{source.passage_count} passages</span></div>)}</div>}</div>
           </section>
           <section className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6"><h3 className="font-semibold">Language coverage inventory</h3><p className="mt-1 text-xs text-slate-400">Provider capability is not the same as ProofLoop validation.</p><div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{languageRegistry.map(lang=><div key={lang.code} className="flex justify-between rounded-lg border border-white/[.06] bg-[#0b1828] px-3 py-2 text-xs"><span>{lang.name}</span><span className="text-amber-200">NOT TESTED</span></div>)}</div></section>
         </div>}
