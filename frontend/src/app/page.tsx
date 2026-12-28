@@ -47,7 +47,7 @@ export default function Home() {
         const claimGroups = await Promise.all(items.map((item: {id:string}) => fetch(`http://localhost:8000/api/v1/experiments/${item.id}/claims`).then(r => r.ok ? r.json() : {items:[]}).catch(() => ({items:[]}))));
         setClaims(claimGroups.flatMap(group => group.items ?? []).map((item: any) => ({
           claim_id: item.id, claim_text: item.claim_text, verification_id: item.verification_id,
-          verdict: item.verdict ?? 'PENDING', rationale: item.rationale ?? '', confidence: item.confidence ?? null
+          verdict: item.verdict ?? 'PENDING', rationale: item.rationale ?? '', confidence: item.confidence ?? null, evidence: item.evidence ?? []
         })).filter((item: any) => item.verification_id));
       })
       .catch(() => setApiOnline(false));
