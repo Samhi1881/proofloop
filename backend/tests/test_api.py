@@ -441,3 +441,32 @@ def test_adjudicated_dataset_export_excludes_ambiguous_or_unreasoned_reviews(tmp
         assert payload["excluded"]["missing_reviewer_label"] == 1
         assert payload["excluded"]["missing_adjudication_rationale"] == 1
         assert "OVERTURNED is excluded" in payload["limitations"][0]
+
+
+
+def test_human_review_requires_non_generic_reviewer_and_rationale(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "review-provenance-test.db")
+    with TestClient(main.app) as client:
+        with main.connection() as db:
+            db.execute("INSERT INTO experiments VALUES (?,?,?,?,?,?,?,?,?)",
+                ("EXP-PROV", "Review provenance", "English", "test", "model", 1, 1, "COMPLETE", "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO questions VALUES (?,?,?,?,?,?,?,?,?)",
+                ("Q-PROV", "EXP-PROV", "Can this claim be verified?", "English", "factual", "easy", "", "APPROVED", "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO model_runs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("RUN-PROV", "EXP-PROV", "Q-PROV", 1, "test", "model", "prompt", "The claim is false.", 1, 1, 1, "SUCCEEDED", None, "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO evidence_sources (id,title,source_url,publisher,language,source_type,licence,content_sha256,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                ("SRC-PROV", "Test source", "https://example.org", "Test publisher", "English", "official", "test", "hash", "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO evidence_passages VALUES (?,?,?,?,?,?)",
+                ("PASS-PROV", "SRC-PROV", 0, "A cited source passage.", 5, "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO claims (id,run_id,experiment_id,claim_text,language,entities_json,created_at) VALUES (?,?,?,?,?,?,?)",
+                ("CLM-PROV", "RUN-PROV", "EXP-PROV", "The claim is false.", "English", "[]", "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO claim_evidence VALUES (?,?,?,?,?,?)",
+                ("CE-PROV", "CLM-PROV", "PASS-PROV", 1, 1.0, "2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO verifications VALUES (?,?,?,?,?,?,?,?,?)",
+                ("VER-PROV", "CLM-PROV", "CONTRADICTED", "Machine rationale", 0.9, '["PASS-PROV"]', "verifier", "PENDING_HUMAN_REVIEW", "2026-12-28T00:00:00+00:00"))
+        generic = client.post("/api/v1/verifications/VER-PROV/review", json={"decision":"CONFIRMED","reviewer_label":"student-review","notes":""})
+        assert generic.status_code == 422
+        short = client.post("/api/v1/verifications/VER-PROV/review", json={"decision":"CONFIRMED","reviewer_label":"reviewer-42","notes":"Looks wrong."})
+        assert short.status_code == 422
+        valid = client.post("/api/v1/verifications/VER-PROV/review", json={"decision":"CONFIRMED","reviewer_label":"reviewer-42","notes":"The cited passage directly contradicts the claim."})
+        assert valid.status_code == 201
