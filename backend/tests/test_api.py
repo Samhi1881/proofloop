@@ -605,6 +605,12 @@ def test_cors_origins_reject_wildcard_and_invalid_paths():
         main.configured_cors_origins("*")
     with pytest.raises(RuntimeError, match="without a path"):
         main.configured_cors_origins("https://proofloop.example/app")
+    with pytest.raises(RuntimeError, match="without a path"):
+        main.configured_cors_origins("https://proofloop.example?debug=true")
+    with pytest.raises(RuntimeError, match="without a path"):
+        main.configured_cors_origins("https://user@proofloop.example")
+    with pytest.raises(RuntimeError, match="without a path"):
+        main.configured_cors_origins("https://proofloop.example:99999")
     with pytest.raises(RuntimeError, match="at least one"):
         main.configured_cors_origins(" , ")
 
