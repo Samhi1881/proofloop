@@ -298,6 +298,85 @@ def review_claim(verification_id: str,payload: ReviewCreate):
                     (failure_id,row["experiment_id"],row["run_id"],row["claim_id"],verification_id,review_id,"CONFIRMED",now()))
     return {"review_id":review_id,"decision":payload.decision,"failure_card_id":failure_id}
 
+
+@router.get("/evaluations/verification-dataset")
+def export_adjudicated_verification_dataset():
+    """Export only unambiguous, reasoned human review outcomes for benchmark curation."""
+    with connection() as db:
+        rows=db.execute("""
+            SELECT v.id AS verification_id,v.verdict AS predicted_verdict,
+                c.id AS claim_id,c.claim_text,c.language,
+                q.language_profile,
+                h.decision,h.reviewer_label,h.notes,h.created_at AS annotated_at,
+                r.response,
+                COALESCE((
+                    SELECT GROUP_CONCAT(DISTINCT s.id)
+                    FROM claim_evidence ce
+                    JOIN evidence_passages p ON p.id=ce.passage_id
+                    JOIN evidence_sources s ON s.id=p.source_id
+                    WHERE ce.claim_id=c.id
+                ),'NO_CITED_SOURCE') AS source_ids,
+                COALESCE((
+                    SELECT GROUP_CONCAT(DISTINCT s.source_type)
+                    FROM claim_evidence ce
+                    JOIN evidence_passages p ON p.id=ce.passage_id
+                    JOIN evidence_sources s ON s.id=p.source_id
+                    WHERE ce.claim_id=c.id
+                ),'no_cited_evidence') AS evidence_types,
+                COALESCE((
+                    SELECT GROUP_CONCAT(p.text,'\\n\\n')
+                    FROM claim_evidence ce
+                    JOIN evidence_passages p ON p.id=ce.passage_id
+                    WHERE ce.claim_id=c.id
+                ),'No evidence passage was cited for this adjudication.') AS evidence_text
+            FROM human_reviews h
+            JOIN verifications v ON v.id=h.verification_id
+            JOIN claims c ON c.id=v.claim_id
+            JOIN model_runs r ON r.id=c.run_id
+            JOIN questions q ON q.id=r.question_id
+            WHERE h.decision IN ('CONFIRMED','INSUFFICIENT_EVIDENCE')
+            ORDER BY h.created_at,v.id
+        """).fetchall()
+    cases=[]
+    excluded={"missing_reviewer_label":0,"missing_adjudication_rationale":0}
+    for row in rows:
+        item=dict(row)
+        reviewer=(item.get("reviewer_label") or "").strip()
+        rationale=(item.get("notes") or "").strip()
+        if not reviewer or reviewer.casefold()=="reviewer":
+            excluded["missing_reviewer_label"]+=1
+            continue
+        if not rationale:
+            excluded["missing_adjudication_rationale"]+=1
+            continue
+        gold="CONTRADICTED" if item["decision"]=="CONFIRMED" else "INSUFFICIENT_EVIDENCE"
+        cases.append({
+            "case_id":item["verification_id"],
+            "claim":item["claim_text"],
+            "evidence":item["evidence_text"],
+            "gold_verdict":gold,
+            "predicted_verdict":item["predicted_verdict"],
+            "evidence_cited":item["source_ids"]!="NO_CITED_SOURCE",
+            "language":item["language"] if item["language"] and item["language"]!="unknown" else item["language_profile"],
+            "evidence_type":item["evidence_types"],
+            "annotation_status":"ADJUDICATED",
+            "source_id":item["source_ids"],
+            "annotator_id":reviewer,
+            "annotated_at":item["annotated_at"],
+            "adjudication_rationale":rationale
+        })
+    return {
+        "dataset":{"name":"ProofLoop human-adjudicated verification reviews","version":"1.0"},
+        "cases":cases,
+        "count":len(cases),
+        "excluded":excluded,
+        "limitations":[
+            "Only CONFIRMED and INSUFFICIENT_EVIDENCE review decisions are exported; OVERTURNED is excluded because it does not distinguish SUPPORTED from INSUFFICIENT_EVIDENCE.",
+            "Rows without an explicitly entered reviewer label or rationale are excluded.",
+            "Reviewer labels are self-reported metadata, not authenticated identities; independently validate annotators before calling this an external human benchmark."
+        ]
+    }
+
 @router.get("/failure-cards")
 def failure_cards():
     with connection() as db:
