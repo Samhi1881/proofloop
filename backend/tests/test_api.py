@@ -336,7 +336,7 @@ def test_human_review_rejects_contradiction_without_linked_evidence(tmp_path, mo
                 ("CLM-GUARD","RUN-GUARD","EXP-GUARD","This is a testable factual claim.","English","[]",0.9,"2026-12-28T00:00:00Z"))
             db.execute("INSERT INTO verifications (id,claim_id,verdict,rationale,confidence,evidence_ids_json,verifier_model,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
                 ("VER-GUARD","CLM-GUARD","CONTRADICTED","No evidence attached.",0.9,"[]","mock","PENDING_HUMAN_REVIEW","2026-12-28T00:00:00Z"))
-        response = client.post("/api/v1/verifications/VER-GUARD/review", json={"decision":"CONFIRMED"})
+        response = client.post("/api/v1/verifications/VER-GUARD/review", json={"decision":"CONFIRMED","reviewer_label":"reviewer-guard","notes":"Checking whether cited evidence is required."})
         assert response.status_code == 409
         assert "cited evidence" in response.json()["detail"]
 
@@ -469,4 +469,4 @@ def test_human_review_requires_non_generic_reviewer_and_rationale(tmp_path, monk
         short = client.post("/api/v1/verifications/VER-PROV/review", json={"decision":"CONFIRMED","reviewer_label":"reviewer-42","notes":"Looks wrong."})
         assert short.status_code == 422
         valid = client.post("/api/v1/verifications/VER-PROV/review", json={"decision":"CONFIRMED","reviewer_label":"reviewer-42","notes":"The cited passage directly contradicts the claim."})
-        assert valid.status_code == 201
+        assert valid.status_code == 201, valid.text
