@@ -7,7 +7,6 @@ relevant_passage_ids, adjudicated. No model calls are made by this script.
 import argparse
 import json
 import random
-from collections import Counter
 from pathlib import Path
 
 LABELS = ("SUPPORTED", "CONTRADICTED", "INSUFFICIENT_EVIDENCE", "CONFLICTING_EVIDENCE")
@@ -127,7 +126,7 @@ def main():
     result = evaluate(rows, args.bootstrap_iterations)
     rendered = json.dumps(result, ensure_ascii=False, indent=2)
     if args.output:
-        Path(args.output).write_text(rendered + "\\n", encoding="utf-8")
+        Path(args.output).write_text(rendered + "\n", encoding="utf-8")
     print(rendered)
 
 
