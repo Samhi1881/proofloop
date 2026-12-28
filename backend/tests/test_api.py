@@ -213,7 +213,7 @@ def test_claim_pipeline_with_mocked_model(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "DEFAULT_MODEL", "test-model")
     monkeypatch.setenv("PROOFLOOP_VERIFIER_MODEL", "independent-verifier")
     replies = [
-        '{"claims":[{"claim_text":"The capital of France is Lyon.","language":"English","entities":["France","Lyon"],"confidence":0.9}]}',
+        '{"claims":[{"claim_text":"The capital of France is Lyon.","source_quote":"The capital of France is Lyon.","language":"English","entities":["France","Lyon"],"confidence":0.9}]}',
         '{"verdict":"CONTRADICTED","rationale":"The supplied source states Paris, not Lyon.","confidence":0.99,"evidence_ids":["PLACEHOLDER"]}',
         'The capital of France is Paris, according to [EVIDENCE_ID].',
         '{"verdict":"SUPPORTED","rationale":"The corrected statement is supported by the source."}'
@@ -239,6 +239,11 @@ def test_claim_pipeline_with_mocked_model(tmp_path, monkeypatch):
         verified = client.post("/api/v1/model-runs/RUN-TEST/verify")
         assert verified.status_code == 201
         assert verified.json()["claim_count"] == 1
+        with main.connection() as db:
+            stored_claim = db.execute("SELECT response_start,response_end FROM claims WHERE id=?",
+                (verified.json()["claims"][0]["claim_id"],)).fetchone()
+        assert stored_claim["response_start"] == 0
+        assert stored_claim["response_end"] == len("The capital of France is Lyon.")
         assert verified.json()["retriever"] == "BM25 + character trigrams"
         verification_id = verified.json()["claims"][0]["verification_id"]
         review = client.post(f"/api/v1/verifications/{verification_id}/review", json={"decision":"CONFIRMED","reviewer_label":"test-reviewer","notes":"Confirmed against provided source."})
