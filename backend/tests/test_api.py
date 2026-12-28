@@ -177,6 +177,35 @@ def test_evidence_source_url_requires_http_or_https(tmp_path, monkeypatch):
         assert accepted.status_code == 201
 
 
+def test_definitive_verdict_without_cited_evidence_is_downgraded(tmp_path, monkeypatch):
+    from app import pipeline_api
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "uncited-verdict-test.db")
+    monkeypatch.setattr(main, "API_KEY", "test-key")
+    monkeypatch.setattr(main, "DEFAULT_MODEL", "test-model")
+    replies = [
+        '{"claims":[{"claim_text":"The capital of France is Lyon.","language":"English"}]}',
+        '{"verdict":"SUPPORTED","rationale":"It appears correct.","confidence":0.95,"evidence_ids":[]}'
+    ]
+    async def fake_completion(messages, model, temperature=0.2, **kwargs):
+        return replies.pop(0), {}
+    monkeypatch.setattr(pipeline_api, "chat_completion", fake_completion)
+    with TestClient(main.app) as client:
+        experiment = client.post("/api/v1/experiments", json={"name":"Uncited verdict test"}).json()
+        with main.connection() as db:
+            db.execute("INSERT INTO questions (id,experiment_id,question_text,language_profile,challenge_type,difficulty,expected_answer,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                ("Q-UNCITED",experiment["id"],"What is the capital of France?","English","factual","easy","Paris","APPROVED","2026-12-28T00:00:00+00:00"))
+            db.execute("INSERT INTO model_runs (id,experiment_id,question_id,repetition,provider,model,prompt,response,latency_ms,prompt_tokens,completion_tokens,status,error_code,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("RUN-UNCITED",experiment["id"],"Q-UNCITED",1,"mock","test-model","question","The capital of France is Lyon.",1,1,1,"SUCCEEDED",None,"2026-12-28T00:00:00+00:00"))
+        added = client.post("/api/v1/evidence", json={"title":"France facts","text":"The capital of France is Paris. Paris is the seat of the French government."})
+        assert added.status_code == 201
+        verified = client.post("/api/v1/model-runs/RUN-UNCITED/verify")
+        assert verified.status_code == 201
+        claim = verified.json()["claims"][0]
+        assert claim["verdict"] == "INSUFFICIENT_EVIDENCE"
+        assert claim["evidence"] == []
+        assert "did not cite" in claim["rationale"]
+
+
 def test_claim_pipeline_with_mocked_model(tmp_path, monkeypatch):
     from app import pipeline_api
     monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "pipeline-test.db")
