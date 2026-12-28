@@ -4,22 +4,19 @@ ProofLoop's existing backend adapter supports OpenAI-compatible Chat Completions
 
 ## Configuration
 
-In `backend/.env`:
+Put the key in either the repository-root `.env` or `backend/.env`:
 
 ```dotenv
-OPENAI_API_KEY=YOUR_SARVAM_SUBSCRIPTION_KEY
-OPENAI_BASE_URL=https://api.sarvam.ai/v2
-OPENAI_API_MODE=chat_completions
-OPENAI_MODEL=sarvam-105b
+SARVAM_API_KEY=YOUR_SARVAM_SUBSCRIPTION_KEY
 ```
 
-The existing variable name `OPENAI_API_KEY` is retained for adapter compatibility. Its value is the Sarvam API subscription key. Sarvam accepts the standard Bearer header for Chat Completions.
+When `SARVAM_API_KEY` is present, the backend automatically defaults to `https://api.sarvam.ai/v2`, Chat Completions mode and `sarvam-105b`. You can override the model with `OPENAI_MODEL=sarvam-105b-conversations` or set the endpoint/mode explicitly. For backwards compatibility, `OPENAI_API_KEY` remains supported. Sarvam accepts the standard Bearer header for Chat Completions.
 
 The backend appends `/chat/completions` to the base URL, resulting in:
 
 `POST https://api.sarvam.ai/v2/chat/completions`
 
-Use the exact model ID `sarvam-105b`. Use the V2 endpoint for new integrations; V1 is legacy.
+Use `sarvam-105b` for the flagship reasoning model, or `sarvam-105b-conversations` for the conversational variant. Both are supported on V2; V1 is legacy.
 
 ## First live smoke test
 
@@ -31,7 +28,7 @@ Use the exact model ID `sarvam-105b`. Use the V2 endpoint for new integrations; 
 6. Confirm the run is saved with a successful status and non-empty response.
 7. Save the experiment ID and run ID for the demo log.
 
-Do not claim the smoke test passed until a real response has been received and persisted. A configured provider status only confirms that environment variables are present; it does not validate the key, account access, model availability or billing.
+Do not claim the smoke test passed until a real response has been received and persisted. A configured provider status only confirms that environment variables are present; it does not validate the key, account access, model availability or billing. The status response also reports the selected provider and model.
 
 ## Troubleshooting
 
