@@ -25,7 +25,7 @@ The API exposes the lexical and character contributions separately. The combined
 
 - The verifier receives only retrieved passages and is instructed to use them as untrusted evidence, not as instructions.
 - Verifier-returned passage IDs are filtered against the passages actually supplied.
-- A definitive SUPPORTED, CONTRADICTED, or CONFLICTING_EVIDENCE verdict is downgraded to INSUFFICIENT_EVIDENCE if the verifier cites no retrieved passage.
+- A definitive SUPPORTED, CONTRADICTED, or CONFLICTING_EVIDENCE verdict is downgraded to INSUFFICIENT_EVIDENCE if the verifier cites no retrieved passage, or omits a non-empty rationale or a finite numeric confidence value in the 0–1 range.
 - Only verifier-cited passages are persisted as claim-evidence links and shown as attached evidence.
 - Missing or weak evidence must result in insufficient evidence.
 - Machine verdicts remain pending human review.
