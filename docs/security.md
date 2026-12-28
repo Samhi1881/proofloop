@@ -1,0 +1,25 @@
+# Security and privacy posture
+
+## Current intended deployment
+The current build is a local research prototype. It is not production-hardened and must not be exposed publicly with confidential or personal data.
+
+## Implemented safeguards
+- Provider API credentials are read by the backend from environment configuration.
+- The frontend does not receive provider secrets.
+- Pydantic validates key request fields and bounds text lengths.
+- SQL queries use parameter binding.
+- Retrieved passages are explicitly framed as untrusted data in verifier/correction prompts.
+- Model verdicts are separate from human review decisions.
+- CORS defaults to localhost and can be configured by environment.
+
+## Important gaps before production
+- No user authentication, role-based access control or tenant isolation.
+- No production rate limiting, abuse detection or quota enforcement.
+- No managed secrets vault or key rotation workflow.
+- No retention/deletion controls for user evidence and model responses.
+- No comprehensive prompt-injection red-team suite.
+- No upload malware scanning or file parser sandbox because file upload is not implemented.
+- No security audit, penetration test or formal compliance assessment.
+- Evidence URLs are metadata only; the current backend does not crawl arbitrary URLs.
+
+Do not claim compliance or production security certification. Before deployment, add authentication, authorisation, tenant-scoped data access, TLS termination, managed secrets, audit logging, retention controls, rate limits, safe outbound-fetch controls and independent security testing.
