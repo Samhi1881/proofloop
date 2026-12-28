@@ -146,3 +146,15 @@ def test_claim_extraction_deduplicates_and_caps_model_output(tmp_path, monkeypat
         assert verified.json()["claim_count"] == 8
         assert len({item["claim_text"] for item in verified.json()["claims"]}) == 8
         assert all(item["verdict"] == "INSUFFICIENT_EVIDENCE" for item in verified.json()["claims"])
+
+
+
+def test_provider_status_reports_separate_verifier_configuration(monkeypatch):
+    monkeypatch.setenv("PROOFLOOP_VERIFIER_API_KEY", "verifier-test-key")
+    monkeypatch.setenv("PROOFLOOP_VERIFIER_BASE_URL", "https://api.example.test/v1")
+    monkeypatch.setenv("PROOFLOOP_VERIFIER_MODEL", "review-model")
+    with TestClient(main.app) as client:
+        status = client.get("/api/v1/providers/status")
+        assert status.status_code == 200
+        assert status.json()["independent_verifier_configured"] is True
+        assert status.json()["verifier_model"] == "review-model"
