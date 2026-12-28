@@ -69,6 +69,7 @@ def test_claim_pipeline_with_mocked_model(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "pipeline-test.db")
     monkeypatch.setattr(main, "API_KEY", "test-key")
     monkeypatch.setattr(main, "DEFAULT_MODEL", "test-model")
+    monkeypatch.setenv("PROOFLOOP_VERIFIER_MODEL", "independent-verifier")
     replies = [
         '{"claims":[{"claim_text":"The capital of France is Lyon.","language":"English","entities":["France","Lyon"],"confidence":0.9}]}',
         '{"verdict":"CONTRADICTED","rationale":"The supplied source states Paris, not Lyon.","confidence":0.99,"evidence_ids":["PLACEHOLDER"]}',
