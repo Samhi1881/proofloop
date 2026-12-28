@@ -94,6 +94,17 @@ def test_evidence_search_tolerates_small_same_script_spelling_variation(tmp_path
         assert result.json()["items"][0]["character_score"] > 0
 
 
+def test_sentence_chunks_include_context_overlap():
+    from app.reliability import split_passages
+
+    first = "Alpha evidence statement contains enough context to stand alone."
+    second = "Beta evidence statement contains a different useful factual detail."
+    third = "Gamma evidence statement adds another independent detail for review."
+    passages = split_passages(f"{first} {second} {third}", max_chars=100, overlap_chars=20)
+    assert len(passages) > 1
+    assert passages[1].startswith(passages[0][-20:])
+
+
 def test_evidence_chunker_respects_paragraph_boundaries():
     from app.reliability import split_passages
 
