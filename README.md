@@ -10,7 +10,7 @@ ProofLoop is an open-source research prototype for stress-testing generative AI 
 
 - Next.js / React / TypeScript dashboard.
 - FastAPI backend with SQLite persistence.
-- OpenAI-compatible target-model adapter.
+- OpenAI-compatible target-model adapter, configured for Sarvam-105B through the documented V2 Chat Completions endpoint or for OpenAI through the Responses API.
 - Adversarial question generation and human question approval.
 - Repeated target-model response capture with latency and token metadata.
 - User-curated evidence text ingestion and passage splitting.
@@ -27,9 +27,13 @@ ProofLoop is an open-source research prototype for stress-testing generative AI 
 - Evidence must currently be pasted/imported as text by the user. The API stores URL metadata but does not crawl arbitrary web pages.
 - Retrieval is BM25 lexical search, not dense multilingual retrieval, hybrid retrieval or reranking.
 - The verifier is an LLM-assisted evidence-conditioned assessment, not a validated NLI model. A separate verifier model can be configured.
-- The language profile is user-selected metadata. Automatic language identification, token-level code-switch detection, transliteration and language-specific evaluation are not yet implemented or validated.
+- The language profile is user-selected metadata. The application does not yet provide a complete 23-language registry, automatic language identification, token-level code-switch detection, transliteration or validated language-specific performance results. Do not interpret provider/translation availability as measured model quality.
 - No public benchmark, held-out human-labelled test set, baseline comparison or ablation has been run. See [benchmark status](research/benchmark_results.md).
 - The local prototype has no authentication, tenant isolation, production rate limiting or formal security audit. Do not expose it publicly with sensitive data. See [security posture](docs/security.md).
+
+## Sarvam-105B quick configuration
+
+The existing OpenAI-compatible adapter can call Sarvam without a code rewrite. In `backend/.env`, set your Sarvam subscription key as `OPENAI_API_KEY`, `OPENAI_BASE_URL=https://api.sarvam.ai/v2`, `OPENAI_API_MODE=chat_completions`, and `OPENAI_MODEL=sarvam-105b`. The adapter calls `POST /v2/chat/completions`. See [Sarvam provider setup](docs/providers/sarvam.md). The `OPENAI_API_KEY` variable name is retained for compatibility; its value is your Sarvam key. Never commit `backend/.env`.
 
 ## Quick start
 
