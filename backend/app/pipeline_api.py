@@ -246,6 +246,7 @@ def claims_for_experiment(experiment_id: str):
             end=item.get("response_end")
             response=item.get("original_response") or ""
             item["source_quote"]=response[start:end] if isinstance(start,int) and isinstance(end,int) and 0 <= start < end <= len(response) else None
+            item.pop("original_response",None)
             evidence=db.execute("""SELECT e.id AS passage_id,e.text,e.source_id,p.rank,p.score,
                 s.title,s.source_url,s.publisher,s.language FROM claim_evidence p
                 JOIN evidence_passages e ON e.id=p.passage_id JOIN evidence_sources s ON s.id=e.source_id
