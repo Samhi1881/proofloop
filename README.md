@@ -74,7 +74,7 @@ Open http://localhost:3000. API docs: http://localhost:8000/docs.
 6. Draft a correction, inspect it and run the independent retest.
 7. Review experiment records and Failure Cards. Human-adjudicated metrics are descriptive, in-sample statistics—not a held-out benchmark.
 
-Detailed instructions: [docs/setup.md](docs/setup.md).
+Detailed instructions: [docs/setup.md](docs/setup.md). Presenter walkthrough: [docs/demo.md](docs/demo.md). Run the Windows preflight with `scripts/demo-preflight.ps1` before presenting.
 
 ## Research and responsible AI
 
