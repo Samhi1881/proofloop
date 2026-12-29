@@ -215,6 +215,7 @@ async def verify_run(run_id: str):
         if len(unique_claims)>=8:
             break
     results=[]
+    nli_result={"enabled": all(os.getenv(key, "").strip() for key in ("PROOFLOOP_NLI_BASE_URL", "PROOFLOOP_NLI_API_KEY", "PROOFLOOP_NLI_MODEL")), "items": [], "warning": None}
     for entry in unique_claims:
         claim_text=entry["claim_text"]
         if len(claim_text)<12:
