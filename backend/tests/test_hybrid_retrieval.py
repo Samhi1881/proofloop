@@ -38,7 +38,9 @@ class HybridRetrievalTests(unittest.IsolatedAsyncioTestCase):
             result = await advanced_retrieval.retrieve_hybrid(db, "query", 2)
         self.assertTrue(result["dense_enabled"])
         self.assertEqual(result["retriever"], "BM25 + dense embeddings + RRF")
-        self.assertEqual(result["items"][0]["passage_id"], "p2")
+        self.assertEqual(result["items"][0]["passage_id"], "p1")
+        self.assertEqual(result["items"][1]["passage_id"], "p2")
+        self.assertEqual(result["items"][1]["dense_score"], 1.0)
         db.close()
 
     async def test_missing_embedding_configuration_uses_bm25(self):
