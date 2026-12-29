@@ -395,3 +395,33 @@ In addition to demo-ready:
 ## 13. Final principle
 
 ProofLoop should win trust through traceability, not through the number of models or features. The strongest contribution is a reproducible, human-adjudicated loop connecting claim-level evidence, uncertainty-aware verification, grounded correction and regression learning—then demonstrating measurable improvements over a transparent baseline.
+
+
+---
+
+## 10. Implementation update — 29 December 2026
+
+The following implementation work has now been added to this branch after the initial plan was written:
+
+- **Optional dense retrieval adapter:** OpenAI-compatible embeddings endpoint, cosine ranking, RRF fusion with BM25, bounded timeout and safe BM25 fallback. It is disabled unless the three embedding environment variables are configured.
+- **Script diagnostics:** `POST /api/v1/language/analyze` reports Unicode script counts, token-level dominant scripts and possible Latin/non-Latin script mixing. It intentionally does not claim language identification or Romanized-language identification.
+- **Evidence-aware routing primitive:** a transparent first-stage policy distinguishes missing evidence, sparse evidence and ordinary human-review cases. It is not a learned adaptive router and does not replace human adjudication.
+- **Calibration evaluation tool:** `backend/scripts/evaluate_calibration.py` fits temperature scaling on a validation probability dataset and evaluates a frozen temperature on a separate held-out test dataset. It reports NLL, Brier score, ECE and confidence-threshold coverage.
+- **Regression tests:** RRF, optional dense retrieval/fallback, script diagnostics and calibration evaluation tests have been added. Existing API integration tests already exercise the mocked claim → evidence → two-review consensus → Failure Card → correction → distinct-model retest workflow.
+
+### Still not implemented or not yet demonstrated
+
+1. Cross-encoder reranking in the live retrieval path.
+2. Full automatic language identification and token-level code-switch language tagging.
+3. Transliteration candidate generation / cross-script retrieval.
+4. Validated NLI signal integrated into the verifier.
+5. Learned adaptive routing or a demonstrated quality-cost improvement.
+6. A sufficiently sized, independently human-adjudicated held-out benchmark and full baseline/ablation results.
+7. A full live browser walkthrough against configured external providers on the latest commit.
+8. Production identity-provider integration, enforced workspace authorization on every route, tenant isolation, managed secrets, production rate limiting and a security assessment.
+
+Do not present optional dense retrieval as enabled unless the endpoint is configured. Do not describe script diagnostics as language identification. Do not describe model confidence as calibrated unless a calibration dataset has been evaluated. Do not claim a multilingual accuracy result without per-language/script human-reviewed held-out data.
+
+### Current acceptance gate
+
+The backend integration test suite is the automated contract for the mocked end-to-end workflow. GitHub Actions must pass on the latest branch head before local demo execution. A live browser/provider run remains a separate acceptance gate; CI does not prove external provider credentials, real-world evidence quality, or a full human review session.
