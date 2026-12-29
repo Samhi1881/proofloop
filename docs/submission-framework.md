@@ -2,6 +2,8 @@
 
 This document maps the submission requirements and judging rubric to the ProofLoop solution. It distinguishes implemented functionality from planned research components so that the submission remains evidence-based.
 
+**Canonical execution plan:** [End-to-end implementation and demo plan](end-to-end-demo-plan.md). It contains the six-criterion mapping, current implementation baseline, staged SOTA technique choices, acceptance criteria, evaluation protocol, demo script and release gates. Use it as the source of truth for delivery status; do not present roadmap items as implemented.
+
 ## 1. Solution overview and key features
 
 ### Problem
@@ -17,13 +19,13 @@ ProofLoop is a GenAI reliability evaluation and improvement workflow built aroun
 4. Collect target-model responses with model/version, prompt, latency, token usage and run metadata.
 5. Segment responses into atomic factual claims.
 6. Retrieve relevant evidence and retain source metadata and quotations/snippets.
-7. Assess each claim as supported, contradicted, insufficiently supported or conflicting, with calibrated uncertainty.
+7. Assess each claim as supported, contradicted, insufficiently supported or conflicting, with an uncertainty estimate that is not described as calibrated until measured on validation data.
 8. Route low-confidence or high-impact cases to human review.
 9. Generate a minimally changed, evidence-grounded correction.
 10. Retest the corrected response and record whether the issue was resolved.
 11. Produce traceable Failure Cards and experiment-level evaluation reports.
 
-**Implementation status (28 Dec 2026):** Experiment configuration, provider-backed question generation, human question approval, repeated target-model runs, atomic claim extraction, user-curated evidence ingestion, BM25 passage retrieval, evidence-conditioned LLM verdicts, human review, confirmed Failure Cards, correction drafts, distinct-model retesting, JSON export and stored-record replay are implemented in the development branch. The retrieval layer is lexical and curated-corpus only. Dense multilingual retrieval, web crawling, PDF ingestion, automatic language identification, code-switch detection, transliteration, held-out benchmarks, baseline comparisons and ablations remain incomplete. CI integration tests use mocked provider outputs; no live model experiment or performance benchmark is claimed.
+**Implementation status (29 Dec 2026):** Experiment configuration, provider-backed question generation, human question approval, repeated target-model runs, atomic claim extraction, user-curated evidence ingestion, BM25 passage retrieval, evidence-conditioned LLM verdicts, human review, confirmed Failure Cards, correction drafts, distinct-model retesting, JSON export and stored-record replay are implemented in the development branch. The retrieval layer is lexical and curated-corpus only. Dense multilingual retrieval, web crawling, PDF ingestion, automatic language identification, code-switch detection, transliteration, held-out benchmarks, baseline comparisons and ablations remain incomplete. CI integration tests use mocked provider outputs; no live model experiment or performance benchmark is claimed.
 
 ## 2. Technology stack and system architecture
 
