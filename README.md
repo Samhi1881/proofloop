@@ -14,8 +14,9 @@ ProofLoop is an open-source research prototype for stress-testing generative AI 
 - Adversarial question generation and human question approval.
 - Repeated target-model response capture with latency and token metadata.
 - User-curated evidence text ingestion and passage splitting.
-- Transparent BM25 lexical retrieval.
-- LLM-assisted atomic claim extraction and evidence-conditioned verdicts.
+- BM25 lexical retrieval with character-trigram contribution.
+- Optional OpenAI-compatible dense embeddings with reciprocal-rank fusion (RRF), plus optional Cohere-compatible cross-encoder reranking; both fall back safely when unavailable.
+- LLM-assisted atomic claim extraction and evidence-conditioned four-way verdicts.
 - Human review decisions stored separately from model verdicts.
 - Persistent Failure Cards for human-confirmed contradicted claims.
 - Evidence-grounded correction drafts and a separate retest step.
@@ -25,11 +26,11 @@ ProofLoop is an open-source research prototype for stress-testing generative AI 
 ## Current limitations — read before using
 
 - Evidence must currently be pasted/imported as text by the user. The API stores URL metadata but does not crawl arbitrary web pages.
-- Retrieval is BM25 lexical search, not dense multilingual retrieval, hybrid retrieval or reranking.
-- The verifier is an LLM-assisted evidence-conditioned assessment, not a validated NLI model. A separate verifier model can be configured.
+- BM25 is the default retrieval path. Dense retrieval, RRF fusion and cross-encoder reranking are optional provider-backed paths; they require configuration and held-out evaluation before any quality claim.
+- The optional NLI-style signal is a chat-model auxiliary assessment, not a dedicated or benchmark-validated NLI model. The primary verifier remains an LLM-assisted evidence-conditioned assessment. A separate verifier model can be configured.
 - The backend exposes a 23-entry language capability registry and native-script / Romanized / code-mixed experiment tracks. These are configuration profiles, not proof of language quality: every entry remains NOT_TESTED until supported by human-reviewed evaluation. Automatic language identification, token-level code-switch detection and transliteration-aware retrieval are not implemented.
 - No public benchmark, held-out human-labelled test set, baseline comparison or ablation has been run. See [benchmark status](research/benchmark_results.md).
-- The local prototype has no authentication, tenant isolation, production rate limiting or formal security audit. Do not expose it publicly with sensitive data. See [security posture](docs/security.md).
+- Identity, workspace, session and audit schema primitives exist, but authentication and workspace-scoped authorization are not enforced by API routes. The local prototype therefore still has no effective user authentication, tenant isolation or production rate limiting. Do not expose it publicly with sensitive data. See [security posture](docs/security.md).
 
 ### Optional dense retrieval
 
