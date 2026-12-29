@@ -146,3 +146,5 @@ four-way verifier verdict, confidence, or mandatory human review. Missing,
 invalid, or unavailable provider responses produce no signal and a warning.
 Evaluate per-language precision/recall against human-adjudicated pairs before
 using these signals in any routing or verdict policy.
+
+By default, the external-dataset evaluator does **not** restrict candidate sources to the query's declared language. This makes cross-language candidate retrieval measurable when a query is labelled with one language and its relevant source with another. The `language` field is used for result stratification, not as proof of language identification. Use `--filter-source-language` only for a deliberately monolingual evaluation; the output records this choice in `retrieval_scope`. Report both settings when comparing monolingual and cross-language retrieval.
