@@ -74,11 +74,11 @@ def dcg_at_k(ranked_titles, relevant_titles, k):
     return score
 
 
-def evaluate(db, queries, k=5):
+def evaluate(db, queries, k=5, filter_source_language=True):
     rows = []
     for item in queries:
         results = reliability.retrieve_bm25(
-            db, item["query"], limit=k, language=item.get("language")
+            db, item["query"], limit=k,\n            language=item.get("language") if filter_source_language else None
         )
         titles = [result["title"] for result in results]
         relevant = item["relevant_titles"]
