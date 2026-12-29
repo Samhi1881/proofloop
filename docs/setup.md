@@ -22,11 +22,11 @@ python -m venv .venv
 # Windows PowerShell: .venv\\Scripts\\Activate.ps1
 # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
+uvicorn app.main:app --reload --port 8001
 ```
 
-Health check: http://localhost:8000/health
-API docs: http://localhost:8000/docs
+Health check: http://127.0.0.1:8001/health
+API docs: http://127.0.0.1:8001/docs
 
 ## Configure Sarvam-105B (first target model)
 
@@ -62,7 +62,7 @@ OPENAI_MODEL=YOUR_MODEL_ID
 ## End-to-end workflow
 
 1. Configure provider credentials in `backend/.env`.
-2. Start the backend and confirm http://localhost:8000/health returns `{"status":"ok"}`.
+2. Start the backend and confirm http://127.0.0.1:8001/health returns `{"status":"ok"}`.
 3. Open the dashboard at http://localhost:3000 and create an experiment.
 4. Generate questions, edit/approve them, and execute approved runs.
 5. Add authorised reference text in the Evidence Library. Store source title, publisher, URL, language and licence metadata. The current retriever indexes text pasted into this library; it does not crawl arbitrary URLs.
