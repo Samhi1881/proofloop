@@ -67,7 +67,10 @@ Based on the repository inspection on 29 December 2026:
 - Target-model response capture and run metadata.
 - Atomic claim extraction with response quote/offset safeguards.
 - User-curated evidence ingestion and bounded passage splitting.
-- Transparent BM25 lexical retrieval with a character-trigram contribution.
+- BM25 lexical retrieval with a character-trigram contribution.
+- Optional OpenAI-compatible dense embeddings with cosine ranking and reciprocal-rank fusion (RRF); BM25 fallback on provider failure.
+- Optional Cohere-compatible cross-encoder reranking after RRF, with validation and safe fallback.
+- Optional chat-completions NLI-style evidence-pair signal; auxiliary only, not a dedicated or benchmark-validated NLI model.
 - Evidence-conditioned LLM verdicts and a four-way insufficiency/conflict-aware policy.
 - Human review stored separately from model verdicts.
 - Human-confirmed Failure Cards, correction drafts and distinct-model retesting.
@@ -75,14 +78,13 @@ Based on the repository inspection on 29 December 2026:
 - Retrieval and verification evaluation scripts, annotation-agreement tooling, documentation, tests and Docker configuration.
 
 ### Not yet implemented or not yet demonstrated as validated
-- Dense multilingual embeddings, true hybrid BM25+dense fusion, cross-encoder reranking.
-- Automatic language identification, token-level code-switch detection and transliteration-aware retrieval.
+- Automatic language identification, token-level code-switch language tagging and transliteration-aware / cross-script retrieval.
 - Automatic web crawling or PDF ingestion; URLs are provenance metadata unless explicitly fetched through an approved ingestion mechanism.
-- Calibrated NLI verifier or empirically calibrated confidence.
+- A dedicated, benchmark-validated NLI model or empirically calibrated live confidence. The optional chat-model NLI-style signal is auxiliary only.
 - Adaptive learned routing; a transparent rule-based controller is the recommended first implementation.
 - A sufficiently sized, held-out, human-adjudicated factuality benchmark and published baseline/ablation results.
 - Broad language-wise reliability claims.
-- Production authentication, tenant isolation, rate limiting, managed secrets, retention controls and independent security assessment.
+- Production authentication and route-level workspace authorization, tenant isolation, identity-aware rate limiting, managed secrets, retention controls and independent security assessment. Identity/session/workspace/audit schema primitives exist, but they are not yet enforced by API routes.
 - A freshly verified browser-based full journey on the current commit.
 
 **Baseline rule:** tests with mocked provider responses establish software behavior, not model accuracy. Synthetic fixtures establish regression behavior, not real-world or multilingual reliability.
