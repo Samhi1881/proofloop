@@ -425,3 +425,8 @@ Do not present optional dense retrieval as enabled unless the endpoint is config
 ### Current acceptance gate
 
 The backend integration test suite is the automated contract for the mocked end-to-end workflow. GitHub Actions must pass on the latest branch head before local demo execution. A live browser/provider run remains a separate acceptance gate; CI does not prove external provider credentials, real-world evidence quality, or a full human review session.
+
+
+### Implementation update — cross-encoder stage
+
+An optional Cohere-compatible cross-encoder rerank adapter is now wired after BM25+dense RRF candidate fusion. It validates response indices and scores, exposes reranker status/warnings in the verification response, and preserves RRF ordering if reranking is unavailable. Regression tests cover reranking order and invalid candidate indices. It remains opt-in and is not yet demonstrated to improve multilingual retrieval metrics; benchmark it against BM25 and RRF on the same held-out, human-labelled query set before enabling it for a demo.
