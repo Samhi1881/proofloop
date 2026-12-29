@@ -272,7 +272,7 @@ async def verify_run(run_id: str):
             "rationale":rationale,"evidence":cited_evidence})
     return {"run_id":run_id,"claims":results,"claim_count":len(results),"status":"PENDING_HUMAN_REVIEW","model":model,
         "verifier_independence":"SEPARATE_PROVIDER" if independent else ("SAME_MODEL_AS_TARGET" if model == run["model"] else "SAME_PROVIDER_DIFFERENT_MODEL"),
-        "retriever":retrieval_result["retriever"],"retrieval_dense_enabled":retrieval_result["dense_enabled"],"retrieval_warnings":retrieval_result["warnings"]}
+        "retriever":retrieval_result["retriever"] if unique_claims else "BM25 + character trigrams","retrieval_dense_enabled":retrieval_result["dense_enabled"] if unique_claims else False,"retrieval_warnings":retrieval_result["warnings"] if unique_claims else []}
 
 @router.get("/experiments/{experiment_id}/claims")
 def claims_for_experiment(experiment_id: str):
