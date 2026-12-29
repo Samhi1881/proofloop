@@ -81,6 +81,53 @@ async def _embed(texts: list[str]) -> list[list[float]]:
     return vectors
 
 
+
+async def _rerank(query: str, items: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+    """Call an explicitly configured Cohere-compatible /rerank endpoint."""
+    base_url = os.getenv("PROOFLOOP_RERANK_BASE_URL", "").strip().rstrip("/")
+    api_key = os.getenv("PROOFLOOP_RERANK_API_KEY", "").strip()
+    model = os.getenv("PROOFLOOP_RERANK_MODEL", "").strip()
+    if not (base_url and api_key and model):
+        return items[:limit]
+    timeout = float(os.getenv("PROOFLOOP_RERANK_TIMEOUT_SECONDS", "20"))
+    if timeout <= 0 or timeout > 120:
+        raise ValueError("Reranker timeout must be between 0 and 120 seconds.")
+    candidates = items[:max(limit * 4, limit)]
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        response = await client.post(
+            f"{base_url}/rerank",
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json={"model": model, "query": query,
+                  "documents": [str(item.get("text", "")) for item in candidates],
+                  "top_n": min(limit, len(candidates))},
+        )
+        response.raise_for_status()
+        payload = response.json()
+    results = payload.get("results", [])
+    if not isinstance(results, list):
+        raise ValueError("Reranker returned an invalid results array.")
+    ranked = []
+    seen = set()
+    for result in results:
+        if not isinstance(result, dict):
+            continue
+        index = result.get("index")
+        score = result.get("relevance_score")
+        if (isinstance(index, bool) or not isinstance(index, int) or
+                index < 0 or index >= len(candidates) or index in seen or
+                isinstance(score, bool) or not isinstance(score, (int, float)) or
+                not math.isfinite(score)):
+            continue
+        seen.add(index)
+        item = dict(candidates[index])
+        item["rerank_score"] = float(score)
+        ranked.append(item)
+    if not ranked and candidates:
+        raise ValueError("Reranker returned no valid ranked passages.")
+    ranked.sort(key=lambda item: item["rerank_score"], reverse=True)
+    return ranked[:limit]
+
+
 async def retrieve_hybrid(db, query: str, limit: int = 5, language: str | None = None) -> dict[str, Any]:
     """BM25 + optional dense retrieval, fused with RRF.
 
@@ -115,9 +162,19 @@ async def retrieve_hybrid(db, query: str, limit: int = 5, language: str | None =
         fused = reciprocal_rank_fusion([lexical, dense])
         for item in fused:
             item["score"] = item["rrf_score"]
+        reranker_enabled = all(os.getenv(key, "").strip() for key in (
+            "PROOFLOOP_RERANK_BASE_URL", "PROOFLOOP_RERANK_API_KEY", "PROOFLOOP_RERANK_MODEL"))
+        if reranker_enabled:
+            try:
+                fused = await _rerank(query, fused, limit)
+            except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+                return {"items": fused[:limit], "retriever": "BM25 + dense embeddings + RRF",
+                        "dense_enabled": True, "embedding_model": os.getenv("PROOFLOOP_EMBEDDINGS_MODEL"),
+                        "reranker": "failed_fallback_to_rrf",
+                        "warnings": [f"Reranker unavailable; RRF ordering retained ({type(exc).__name__})."]}
         return {"items": fused[:limit], "retriever": "BM25 + dense embeddings + RRF",
                 "dense_enabled": True, "embedding_model": os.getenv("PROOFLOOP_EMBEDDINGS_MODEL"),
-                "reranker": "not_configured", "warnings": []}
+                "reranker": "cross_encoder_api" if reranker_enabled else "not_configured", "warnings": []}
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
         base["warnings"].append(f"Dense retrieval unavailable; BM25 fallback used ({type(exc).__name__}).")
         return base
