@@ -63,3 +63,21 @@ def test_cli_reports_metrics_per_language(tmp_path):
     result = json.loads(completed.stdout)
     assert result["per_language"]["English"]["query_count"] == 1
     assert result["per_language"]["Hindi"]["query_count"] == 1
+
+
+
+def test_dataset_evaluation_does_not_filter_sources_by_query_language_by_default(tmp_path):
+    path = tmp_path / "cross-language.json"
+    path.write_text(json.dumps({
+        "sources": [
+            {"title": "Hindi water", "language": "Hindi",
+             "text": "स्वच्छ पेयजल स्वास्थ्य के लिए महत्वपूर्ण है। पानी उबालने से रोग पैदा करने वाले सूक्ष्मजीव नष्ट हो सकते हैं।"}
+        ],
+        "queries": [
+            {"query": "स्वच्छ पेयजल पानी उबालने से लाभ", "language": "English",
+             "relevant_titles": ["Hindi water"]}
+        ]
+    }), encoding="utf-8")
+    sources, queries = load_dataset(path)
+    result = evaluate(build_database(sources), queries, k=1, filter_source_language=False)
+    assert result["queries"][0]["ranked_titles"] == ["Hindi water"]
