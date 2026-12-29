@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import { Activity, ArrowUpRight, BadgeCheck, BookOpenCheck, ChevronDown, CircleHelp, FlaskConical, Gauge, Globe2, LayoutDashboard, ListChecks, Plus, Search, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Workflow } from 'lucide-react';
 
+const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || 'http://127.0.0.1:8001').replace(/\/$/, '');
+
 const personas = [
   { id: 'ananya', name: 'Ananya', role: 'Student', tagline: 'Can I trust this answer?', description: 'Understand an AI answer, inspect its evidence, and learn when it may be wrong.', focus: 'Plain-language verification', icon: BookOpenCheck },
   { id: 'ravi', name: 'Ravi', role: 'Language Reviewer', tagline: 'Is the meaning correct?', description: 'Compare native-script, Romanized and code-mixed inputs before confirming meaning.', focus: 'Language and semantic review', icon: Globe2 },
@@ -71,27 +73,27 @@ export default function Home() {
     const savedPersona = window.localStorage.getItem('proofloop-persona');
     if (savedPersona && personas.some(item => item.id === savedPersona)) { setPersona(savedPersona); setActive(savedPersona === 'ravi' ? 'Review' : savedPersona === 'farah' ? 'Results' : savedPersona === 'meena' ? 'Teacher View' : 'Check'); }
     else setShowPersonaPicker(true);
-    fetch('http://localhost:8000/api/v1/languages').then(r => r.ok ? r.json() : {items:[]}).then(data => setLanguageRegistry(data.items ?? [])).catch(() => setLanguageRegistry([]));
-    fetch('http://localhost:8000/api/v1/evidence').then(r => r.ok ? r.json() : {items:[]}).then(data => setEvidenceSources(data.items ?? [])).catch(() => setEvidenceSources([]));
-    fetch('http://localhost:8000/api/v1/experiments')
+    fetch(`${API_BASE_URL}/api/v1/languages').then(r => r.ok ? r.json() : {items:[]}).then(data => setLanguageRegistry(data.items ?? [])).catch(() => setLanguageRegistry([]));
+    fetch(`${API_BASE_URL}/api/v1/evidence').then(r => r.ok ? r.json() : {items:[]}).then(data => setEvidenceSources(data.items ?? [])).catch(() => setEvidenceSources([]));
+    fetch(`${API_BASE_URL}/api/v1/experiments')
       .then(response => { if (!response.ok) throw new Error('API unavailable'); return response.json(); })
       .then(async data => {
         const items = data.items ?? [];
         setExperiments(items); setApiOnline(true);
-        const variantGroups = await Promise.all(items.map((item: {id:string}) => fetch(`http://localhost:8000/api/v1/experiments/${item.id}/matrix`).then(r => r.ok ? r.json() : {items:[]}).catch(() => ({items:[]}))));
+        const variantGroups = await Promise.all(items.map((item: {id:string}) => fetch(`${API_BASE_URL}/api/v1/experiments/${item.id}/matrix`).then(r => r.ok ? r.json() : {items:[]}).catch(() => ({items:[]}))));
         setMatrixVariants(variantGroups.flatMap(group => group.items ?? []));
-        const questionGroups = await Promise.all(items.map((item: {id:string}) => fetch(`http://localhost:8000/api/v1/experiments/${item.id}/questions`).then(r => r.ok ? r.json() : {items:[]}).catch(() => ({items:[]}))));
+        const questionGroups = await Promise.all(items.map((item: {id:string}) => fetch(`${API_BASE_URL}/api/v1/experiments/${item.id}/questions`).then(r => r.ok ? r.json() : {items:[]}).catch(() => ({items:[]}))));
         const approved = questionGroups.flatMap((group, index) => (group.items ?? []).filter((q: any) => q.status === 'APPROVED').map((q: any) => ({ id: q.id, experiment_id: items[index].id, question_text: q.question_text, language_profile: q.language_profile })));
         setApprovedQuestions(approved);
-        const claimGroups = await Promise.all(items.map((item: {id:string}) => fetch(`http://localhost:8000/api/v1/experiments/${item.id}/claims`).then(r => r.ok ? r.json() : {items:[]}).catch(() => ({items:[]}))));
+        const claimGroups = await Promise.all(items.map((item: {id:string}) => fetch(`${API_BASE_URL}/api/v1/experiments/${item.id}/claims`).then(r => r.ok ? r.json() : {items:[]}).catch(() => ({items:[]}))));
         setClaims(claimGroups.flatMap(group => group.items ?? []).map((item: any) => ({
           claim_id: item.id, claim_text: item.claim_text, source_quote: item.source_quote ?? null, verification_id: item.verification_id,
           verdict: item.verdict ?? 'PENDING', rationale: item.rationale ?? '', confidence: item.confidence ?? null, review_status: item.review_status ?? '', review_count: item.review_count ?? 0, evidence: item.evidence ?? []
         })).filter((item: any) => item.verification_id));
-        const evaluationGroups = await Promise.all(items.map((item: {id:string}) => fetch(`http://localhost:8000/api/v1/experiments/${item.id}/evaluation`).then(r => r.ok ? r.json() : null).catch(() => null)));
+        const evaluationGroups = await Promise.all(items.map((item: {id:string}) => fetch(`${API_BASE_URL}/api/v1/experiments/${item.id}/evaluation`).then(r => r.ok ? r.json() : null).catch(() => null)));
         setEvaluations(evaluationGroups.filter(Boolean));
         try {
-          const agreementResponse = await fetch('http://localhost:8000/api/v1/evaluations/annotation-agreement');
+          const agreementResponse = await fetch(`${API_BASE_URL}/api/v1/evaluations/annotation-agreement');
           if (agreementResponse.ok) setAnnotationAgreement(await agreementResponse.json());
           else setAnnotationAgreement(null);
         } catch {
@@ -99,8 +101,8 @@ export default function Home() {
         }
       })
       .catch(() => setApiOnline(false));
-    fetch('http://localhost:8000/api/v1/failure-cards').then(r => r.json()).then(d => setFailureCards(d.items ?? [])).catch(() => {});
-    fetch('http://localhost:8000/api/v1/providers/status', { cache: 'no-store' })
+    fetch(`${API_BASE_URL}/api/v1/failure-cards').then(r => r.json()).then(d => setFailureCards(d.items ?? [])).catch(() => {});
+    fetch(`${API_BASE_URL}/api/v1/providers/status', { cache: 'no-store' })
       .then(response => {
         if (!response.ok) throw new Error(`Provider status request failed (HTTP ${response.status}).`);
         return response.json();
@@ -123,7 +125,7 @@ export default function Home() {
     if (checkQuestion.trim().length < 8) { setNotice('Enter a question with at least 8 characters.'); return; }
     setBusy(true); setNotice('Checking the answer and tracing supporting evidence…'); setCheckResult(null);
     try {
-      const response = await fetch('http://localhost:8000/api/v1/checks', {
+      const response = await fetch(`${API_BASE_URL}/api/v1/checks', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question: checkQuestion.trim(), language }),
       });
@@ -146,7 +148,7 @@ export default function Home() {
   async function reviewClaim(verificationId: string, decision: string) {
     setBusy(true);
     try {
-      const response = await fetch(`http://localhost:8000/api/v1/verifications/${verificationId}/review`, {
+      const response = await fetch(`${API_BASE_URL}/api/v1/verifications/${verificationId}/review`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ decision, reviewer_label: reviewerLabel.trim(), notes: reviewNotes.trim() }),
       });
@@ -154,7 +156,7 @@ export default function Home() {
       if (!response.ok) throw new Error(data.detail || 'Review could not be saved.');
       setClaims(current => current.map(item => item.verification_id === verificationId ? { ...item, review_status: data.adjudication_status, review_count: data.review_count } : item));
       if (data.failure_card_id) {
-        const cards = await fetch('http://localhost:8000/api/v1/failure-cards');
+        const cards = await fetch(`${API_BASE_URL}/api/v1/failure-cards');
         if (cards.ok) { const latest = await cards.json(); setFailureCards(latest.items ?? []); }
       }
       setNotice(`Your review was saved: ${decision.replaceAll('_', ' ').toLowerCase()}.`);
@@ -169,7 +171,7 @@ export default function Home() {
     }
     setBusy(true);
     try {
-      const response = await fetch(`http://localhost:8000/api/v1/experiments/${variant.experiment_id}/matrix/${variant.id}/review`, {
+      const response = await fetch(`${API_BASE_URL}/api/v1/experiments/${variant.experiment_id}/matrix/${variant.id}/review`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ decision, reviewer_id: languageReviewerLabel.trim(), reviewer_notes: languageReviewerNotes.trim() }),
       });
@@ -186,7 +188,7 @@ export default function Home() {
     if (!createdExperimentId) return;
     setBusy(true); setNotice('Generating questions with the configured provider…');
     try {
-      const response = await fetch(`http://localhost:8000/api/v1/experiments/${createdExperimentId}/questions/generate`, { method: 'POST' });
+      const response = await fetch(`${API_BASE_URL}/api/v1/experiments/${createdExperimentId}/questions/generate`, { method: 'POST' });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Question generation failed');
       setQuestions(data.items ?? []);
@@ -201,7 +203,7 @@ export default function Home() {
     if (!matrixLanguageCodes.length || !matrixFormats.length) { setNotice('Select at least one language and one writing format first.'); return; }
     setBusy(true);
     try {
-      const response = await fetch(`http://localhost:8000/api/v1/experiments/${experimentId}/matrix`, {
+      const response = await fetch(`${API_BASE_URL}/api/v1/experiments/${experimentId}/matrix`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question_id: question.id, language_codes: matrixLanguageCodes, formats: matrixFormats })
       });
@@ -216,7 +218,7 @@ export default function Home() {
 
   async function approveQuestion(question: typeof questions[number]) {
     try {
-      const response = await fetch(`http://localhost:8000/api/v1/experiments/${createdExperimentId}/questions/${question.id}`, {
+      const response = await fetch(`${API_BASE_URL}/api/v1/experiments/${createdExperimentId}/questions/${question.id}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question_text: question.question_text, approved: question.status !== 'APPROVED' }),
       });
@@ -232,12 +234,12 @@ export default function Home() {
     if (!createdExperimentId) return;
     setBusy(true); setNotice('Running approved questions against the target model…');
     try {
-      const response = await fetch(`http://localhost:8000/api/v1/experiments/${createdExperimentId}/run`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+      const response = await fetch(`${API_BASE_URL}/api/v1/experiments/${createdExperimentId}/run`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Model run failed');
       setRunSummary(`${data.succeeded} successful · ${data.failed} failed · ${data.count} total runs`);
       for (const run of data.items ?? []) { if (run.status === 'SUCCEEDED') { try { await verifyRun(run.id); } catch (error) { setNotice(error instanceof Error ? error.message : 'Claim extraction failed.'); } } }
-      const refreshed = await fetch('http://localhost:8000/api/v1/experiments');
+      const refreshed = await fetch(`${API_BASE_URL}/api/v1/experiments');
       if (refreshed.ok) { const latest = await refreshed.json(); setExperiments(latest.items ?? []); }
       setNotice('Model responses processed. Claims without matching evidence are explicitly marked insufficient and need human review.');
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Model run failed.'); }
@@ -248,12 +250,12 @@ export default function Home() {
     if (!evidenceTitle.trim() || evidenceText.trim().length < 30) { setNotice('Add a title and at least 30 characters of source text.'); return; }
     setBusy(true);
     try {
-      const response = await fetch('http://localhost:8000/api/v1/evidence', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: evidenceTitle, text: evidenceText, source_url: evidenceUrl, language: 'unknown', source_type: 'user_provided' }) });
+      const response = await fetch(`${API_BASE_URL}/api/v1/evidence', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: evidenceTitle, text: evidenceText, source_url: evidenceUrl, language: 'unknown', source_type: 'user_provided' }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Evidence import failed');
       setNotice(`Evidence source saved (${data.passage_count} passages).`);
       setEvidenceTitle(''); setEvidenceText(''); setEvidenceUrl('');
-      const refreshed = await fetch('http://localhost:8000/api/v1/evidence');
+      const refreshed = await fetch(`${API_BASE_URL}/api/v1/evidence');
       if (refreshed.ok) { const latest = await refreshed.json(); setEvidenceSources(latest.items ?? []); }
       setEvidenceQuery(''); setEvidenceMatches([]);
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Evidence import failed.'); }
@@ -263,7 +265,7 @@ export default function Home() {
   async function searchEvidence() {
     if (evidenceQuery.trim().length < 2) { setEvidenceMatches([]); return; }
     try {
-      const response = await fetch(`http://localhost:8000/api/v1/evidence/search?q=${encodeURIComponent(evidenceQuery.trim())}&limit=10`);
+      const response = await fetch(`${API_BASE_URL}/api/v1/evidence/search?q=${encodeURIComponent(evidenceQuery.trim())}&limit=10`);
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Evidence search failed');
       setEvidenceMatches(data.items ?? []);
@@ -271,7 +273,7 @@ export default function Home() {
   }
 
   async function verifyRun(runId: string) {
-    const response = await fetch(`http://localhost:8000/api/v1/model-runs/${runId}/verify`, { method: 'POST' });
+    const response = await fetch(`${API_BASE_URL}/api/v1/model-runs/${runId}/verify`, { method: 'POST' });
     const data = await response.json();
     if (!response.ok) throw new Error(data.detail || 'Claim verification failed');
     setClaims(current => [...current, ...(data.claims ?? [])]);
@@ -279,7 +281,7 @@ export default function Home() {
 
   async function correctCard(cardId: string) {
     try {
-      const response = await fetch(`http://localhost:8000/api/v1/failure-cards/${cardId}/correct`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+      const response = await fetch(`${API_BASE_URL}/api/v1/failure-cards/${cardId}/correct`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Correction failed');
       setCorrectionDraft({ id: data.correction_id, response: data.corrected_response });
@@ -291,11 +293,11 @@ export default function Home() {
     if (!correctionDraft) return;
     setBusy(true);
     try {
-      const response = await fetch(`http://localhost:8000/api/v1/corrections/${correctionDraft.id}/retest`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+      const response = await fetch(`${API_BASE_URL}/api/v1/corrections/${correctionDraft.id}/retest`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Retest failed');
       setRetestResult(`Independent retest: ${data.verdict}. ${data.rationale}`);
-      const cards = await fetch('http://localhost:8000/api/v1/failure-cards');
+      const cards = await fetch(`${API_BASE_URL}/api/v1/failure-cards');
       if (cards.ok) { const latest = await cards.json(); setFailureCards(latest.items ?? []); }
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Retest failed.'); }
     finally { setBusy(false); }
@@ -312,7 +314,7 @@ export default function Home() {
     if (!experimentName.trim()) { setNotice('Enter an experiment name to continue.'); return; }
     setNotice('Saving experiment…');
     try {
-      const response = await fetch('http://localhost:8000/api/v1/experiments', {
+      const response = await fetch(`${API_BASE_URL}/api/v1/experiments', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: experimentName.trim(), language_profile: `${language} · ${writingFormat}`, question_count: 5, repetitions: 3 }),
@@ -323,7 +325,7 @@ export default function Home() {
       setCreatedExperimentId(record.id);
       setNotice(`Saved ${record.id}. Generate questions for review below.`);
     } catch (error) {
-      setNotice(error instanceof Error ? `Could not save: ${error.message}. Start the backend at localhost:8000.` : 'Could not save experiment.');
+      setNotice(error instanceof Error ? `Could not save: ${error.message}. Start the backend at 127.0.0.1:8001.` : 'Could not save experiment.');
     }
   }
 
