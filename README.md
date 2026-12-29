@@ -27,7 +27,7 @@ ProofLoop is an open-source research prototype for stress-testing generative AI 
 - Evidence must currently be pasted/imported as text by the user. The API stores URL metadata but does not crawl arbitrary web pages.
 - Retrieval is BM25 lexical search, not dense multilingual retrieval, hybrid retrieval or reranking.
 - The verifier is an LLM-assisted evidence-conditioned assessment, not a validated NLI model. A separate verifier model can be configured.
-- The language profile is user-selected metadata. The application does not yet provide a complete 23-language registry, automatic language identification, token-level code-switch detection, transliteration or validated language-specific performance results. Do not interpret provider/translation availability as measured model quality.
+- The backend exposes a 23-entry language capability registry and native-script / Romanized / code-mixed experiment tracks. These are configuration profiles, not proof of language quality: every entry remains NOT_TESTED until supported by human-reviewed evaluation. Automatic language identification, token-level code-switch detection and transliteration-aware retrieval are not implemented.
 - No public benchmark, held-out human-labelled test set, baseline comparison or ablation has been run. See [benchmark status](research/benchmark_results.md).
 - The local prototype has no authentication, tenant isolation, production rate limiting or formal security audit. Do not expose it publicly with sensitive data. See [security posture](docs/security.md).
 
@@ -86,6 +86,7 @@ Detailed instructions: [docs/setup.md](docs/setup.md). Presenter walkthrough: [d
 - [Benchmark results and NOT RUN register](research/benchmark_results.md)
 - [Security and privacy posture](docs/security.md)
 - [Submission framework](docs/submission-framework.md)
+- [End-to-end implementation and demo plan](docs/end-to-end-demo-plan.md)
 
 ## Core research hypothesis
 
