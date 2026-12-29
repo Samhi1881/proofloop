@@ -10,7 +10,7 @@ From the repository root, use two terminals.
 ```powershell
 cd backend
 .\.venv\Scripts\Activate.ps1
-uvicorn app.main:app --reload --port 8000
+uvicorn app.main:app --reload --port 8001
 ```
 
 **Terminal B — frontend**
