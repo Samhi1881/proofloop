@@ -99,6 +99,49 @@ class HybridRetrievalTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await advanced_retrieval._rerank("query", [{"passage_id": "a", "text": "A"}], 1)
 
+    async def test_embedding_response_requires_complete_unique_indices(self):
+        class FakeResponse:
+            def raise_for_status(self): pass
+            def json(self):
+                return {"data": [
+                    {"index": 0, "embedding": [1.0, 0.0]},
+                    {"index": 0, "embedding": [0.0, 1.0]}
+                ]}
+        class FakeClient:
+            def __init__(self, timeout): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+            async def post(self, *args, **kwargs): return FakeResponse()
+        with patch.dict(os.environ, {
+            "PROOFLOOP_EMBEDDINGS_BASE_URL": "https://embeddings.example/v1",
+            "PROOFLOOP_EMBEDDINGS_API_KEY": "test-key",
+            "PROOFLOOP_EMBEDDINGS_MODEL": "test-model"
+        }), patch("app.advanced_retrieval.httpx.AsyncClient", FakeClient):
+            with self.assertRaisesRegex(ValueError, "missing or duplicate"):
+                await advanced_retrieval._embed(["first", "second"])
+
+    async def test_embedding_response_is_sorted_by_validated_index(self):
+        class FakeResponse:
+            def raise_for_status(self): pass
+            def json(self):
+                return {"data": [
+                    {"index": 1, "embedding": [0.0, 2.0]},
+                    {"index": 0, "embedding": [3.0, 0.0]}
+                ]}
+        class FakeClient:
+            def __init__(self, timeout): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+            async def post(self, *args, **kwargs): return FakeResponse()
+        with patch.dict(os.environ, {
+            "PROOFLOOP_EMBEDDINGS_BASE_URL": "https://embeddings.example/v1",
+            "PROOFLOOP_EMBEDDINGS_API_KEY": "test-key",
+            "PROOFLOOP_EMBEDDINGS_MODEL": "test-model"
+        }), patch("app.advanced_retrieval.httpx.AsyncClient", FakeClient):
+            vectors = await advanced_retrieval._embed(["first", "second"])
+        self.assertEqual(vectors[0], [1.0, 0.0])
+        self.assertEqual(vectors[1], [0.0, 1.0])
+
 
 if __name__ == "__main__":
     unittest.main()
