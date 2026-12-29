@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Activity, ArrowUpRight, BadgeCheck, BookOpenCheck, ChevronDown, CircleHelp, FlaskConical, Gauge, Globe2, LayoutDashboard, ListChecks, Plus, Search, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Workflow } from 'lucide-react';
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || 'http://127.0.0.1:8001').replace(/\/$/, '');
@@ -32,6 +33,7 @@ export default function Home() {
   const [checkQuestion, setCheckQuestion] = useState('');
   const [checkResult, setCheckResult] = useState<{question:string;answer:string;latency_ms:number;verifier_model:string;verifier_independence:string}|null>(null);
   const [showPersonaPicker, setShowPersonaPicker] = useState(false);
+  const [portalReady, setPortalReady] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [experimentName, setExperimentName] = useState('');
   const [language, setLanguage] = useState('English');
@@ -70,12 +72,13 @@ export default function Home() {
   const [languageReviewerNotes, setLanguageReviewerNotes] = useState('');
 
   useEffect(() => {
+    setPortalReady(true);
     const savedPersona = window.localStorage.getItem('proofloop-persona');
     if (savedPersona && personas.some(item => item.id === savedPersona)) { setPersona(savedPersona); setActive(savedPersona === 'ravi' ? 'Review' : savedPersona === 'farah' ? 'Results' : savedPersona === 'meena' ? 'Teacher View' : 'Check'); }
     else setShowPersonaPicker(true);
-    fetch(`${API_BASE_URL}/api/v1/languages').then(r => r.ok ? r.json() : {items:[]}).then(data => setLanguageRegistry(data.items ?? [])).catch(() => setLanguageRegistry([]));
-    fetch(`${API_BASE_URL}/api/v1/evidence').then(r => r.ok ? r.json() : {items:[]}).then(data => setEvidenceSources(data.items ?? [])).catch(() => setEvidenceSources([]));
-    fetch(`${API_BASE_URL}/api/v1/experiments')
+    fetch(`${API_BASE_URL}/api/v1/languages`).then(r => r.ok ? r.json() : {items:[]}).then(data => setLanguageRegistry(data.items ?? [])).catch(() => setLanguageRegistry([]));
+    fetch(`${API_BASE_URL}/api/v1/evidence`).then(r => r.ok ? r.json() : {items:[]}).then(data => setEvidenceSources(data.items ?? [])).catch(() => setEvidenceSources([]));
+    fetch(`${API_BASE_URL}/api/v1/experiments`)
       .then(response => { if (!response.ok) throw new Error('API unavailable'); return response.json(); })
       .then(async data => {
         const items = data.items ?? [];
@@ -93,7 +96,7 @@ export default function Home() {
         const evaluationGroups = await Promise.all(items.map((item: {id:string}) => fetch(`${API_BASE_URL}/api/v1/experiments/${item.id}/evaluation`).then(r => r.ok ? r.json() : null).catch(() => null)));
         setEvaluations(evaluationGroups.filter(Boolean));
         try {
-          const agreementResponse = await fetch(`${API_BASE_URL}/api/v1/evaluations/annotation-agreement');
+          const agreementResponse = await fetch(`${API_BASE_URL}/api/v1/evaluations/annotation-agreement`);
           if (agreementResponse.ok) setAnnotationAgreement(await agreementResponse.json());
           else setAnnotationAgreement(null);
         } catch {
@@ -101,8 +104,8 @@ export default function Home() {
         }
       })
       .catch(() => setApiOnline(false));
-    fetch(`${API_BASE_URL}/api/v1/failure-cards').then(r => r.json()).then(d => setFailureCards(d.items ?? [])).catch(() => {});
-    fetch(`${API_BASE_URL}/api/v1/providers/status', { cache: 'no-store' })
+    fetch(`${API_BASE_URL}/api/v1/failure-cards`).then(r => r.json()).then(d => setFailureCards(d.items ?? [])).catch(() => {});
+    fetch(`${API_BASE_URL}/api/v1/providers/status`, { cache: 'no-store' })
       .then(response => {
         if (!response.ok) throw new Error(`Provider status request failed (HTTP ${response.status}).`);
         return response.json();
@@ -125,7 +128,7 @@ export default function Home() {
     if (checkQuestion.trim().length < 8) { setNotice('Enter a question with at least 8 characters.'); return; }
     setBusy(true); setNotice('Checking the answer and tracing supporting evidence…'); setCheckResult(null);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/v1/checks', {
+      const response = await fetch(`${API_BASE_URL}/api/v1/checks`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question: checkQuestion.trim(), language }),
       });
@@ -156,7 +159,7 @@ export default function Home() {
       if (!response.ok) throw new Error(data.detail || 'Review could not be saved.');
       setClaims(current => current.map(item => item.verification_id === verificationId ? { ...item, review_status: data.adjudication_status, review_count: data.review_count } : item));
       if (data.failure_card_id) {
-        const cards = await fetch(`${API_BASE_URL}/api/v1/failure-cards');
+        const cards = await fetch(`${API_BASE_URL}/api/v1/failure-cards`);
         if (cards.ok) { const latest = await cards.json(); setFailureCards(latest.items ?? []); }
       }
       setNotice(`Your review was saved: ${decision.replaceAll('_', ' ').toLowerCase()}.`);
@@ -188,7 +191,7 @@ export default function Home() {
     if (!createdExperimentId) return;
     setBusy(true); setNotice('Generating questions with the configured provider…');
     try {
-      const response = await fetch(`${API_BASE_URL}/api/v1/experiments/${createdExperimentId}/questions/generate`, { method: 'POST' });
+      const response = await fetch(`${API_BASE_URL}/api/v1/experiments/${createdExperimentId}/questions/generate`, { method: `POST' });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Question generation failed');
       setQuestions(data.items ?? []);
@@ -234,12 +237,12 @@ export default function Home() {
     if (!createdExperimentId) return;
     setBusy(true); setNotice('Running approved questions against the target model…');
     try {
-      const response = await fetch(`${API_BASE_URL}/api/v1/experiments/${createdExperimentId}/run`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+      const response = await fetch(`${API_BASE_URL}/api/v1/experiments/${createdExperimentId}/run`, { method: `POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Model run failed');
       setRunSummary(`${data.succeeded} successful · ${data.failed} failed · ${data.count} total runs`);
       for (const run of data.items ?? []) { if (run.status === 'SUCCEEDED') { try { await verifyRun(run.id); } catch (error) { setNotice(error instanceof Error ? error.message : 'Claim extraction failed.'); } } }
-      const refreshed = await fetch(`${API_BASE_URL}/api/v1/experiments');
+      const refreshed = await fetch(`${API_BASE_URL}/api/v1/experiments`);
       if (refreshed.ok) { const latest = await refreshed.json(); setExperiments(latest.items ?? []); }
       setNotice('Model responses processed. Claims without matching evidence are explicitly marked insufficient and need human review.');
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Model run failed.'); }
@@ -250,12 +253,12 @@ export default function Home() {
     if (!evidenceTitle.trim() || evidenceText.trim().length < 30) { setNotice('Add a title and at least 30 characters of source text.'); return; }
     setBusy(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/v1/evidence', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: evidenceTitle, text: evidenceText, source_url: evidenceUrl, language: 'unknown', source_type: 'user_provided' }) });
+      const response = await fetch(`${API_BASE_URL}/api/v1/evidence`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: evidenceTitle, text: evidenceText, source_url: evidenceUrl, language: 'unknown', source_type: 'user_provided' }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Evidence import failed');
       setNotice(`Evidence source saved (${data.passage_count} passages).`);
       setEvidenceTitle(''); setEvidenceText(''); setEvidenceUrl('');
-      const refreshed = await fetch(`${API_BASE_URL}/api/v1/evidence');
+      const refreshed = await fetch(`${API_BASE_URL}/api/v1/evidence`);
       if (refreshed.ok) { const latest = await refreshed.json(); setEvidenceSources(latest.items ?? []); }
       setEvidenceQuery(''); setEvidenceMatches([]);
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Evidence import failed.'); }
@@ -273,7 +276,7 @@ export default function Home() {
   }
 
   async function verifyRun(runId: string) {
-    const response = await fetch(`${API_BASE_URL}/api/v1/model-runs/${runId}/verify`, { method: 'POST' });
+    const response = await fetch(`${API_BASE_URL}/api/v1/model-runs/${runId}/verify`, { method: `POST' });
     const data = await response.json();
     if (!response.ok) throw new Error(data.detail || 'Claim verification failed');
     setClaims(current => [...current, ...(data.claims ?? [])]);
@@ -281,7 +284,7 @@ export default function Home() {
 
   async function correctCard(cardId: string) {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/v1/failure-cards/${cardId}/correct`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+      const response = await fetch(`${API_BASE_URL}/api/v1/failure-cards/${cardId}/correct`, { method: `POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Correction failed');
       setCorrectionDraft({ id: data.correction_id, response: data.corrected_response });
@@ -293,11 +296,11 @@ export default function Home() {
     if (!correctionDraft) return;
     setBusy(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/v1/corrections/${correctionDraft.id}/retest`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+      const response = await fetch(`${API_BASE_URL}/api/v1/corrections/${correctionDraft.id}/retest`, { method: `POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Retest failed');
       setRetestResult(`Independent retest: ${data.verdict}. ${data.rationale}`);
-      const cards = await fetch(`${API_BASE_URL}/api/v1/failure-cards');
+      const cards = await fetch(`${API_BASE_URL}/api/v1/failure-cards`);
       if (cards.ok) { const latest = await cards.json(); setFailureCards(latest.items ?? []); }
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Retest failed.'); }
     finally { setBusy(false); }
@@ -314,7 +317,7 @@ export default function Home() {
     if (!experimentName.trim()) { setNotice('Enter an experiment name to continue.'); return; }
     setNotice('Saving experiment…');
     try {
-      const response = await fetch(`${API_BASE_URL}/api/v1/experiments', {
+      const response = await fetch(`${API_BASE_URL}/api/v1/experiments`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: experimentName.trim(), language_profile: `${language} · ${writingFormat}`, question_count: 5, repetitions: 3 }),
@@ -452,7 +455,7 @@ export default function Home() {
       </div>
     </section>
 
-    {showPersonaPicker && <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#050b14]/90 p-4 backdrop-blur-xl"><div role="dialog" aria-modal="true" aria-labelledby="persona-title" className="my-auto w-full max-w-5xl rounded-3xl border border-white/10 bg-[#0d1b2d] p-6 shadow-2xl md:p-9"><div className="mx-auto max-w-2xl text-center"><div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-400/10 text-teal-300"><Sparkles size={23}/></div><p className="text-[10px] font-semibold uppercase tracking-[.28em] text-teal-300">A workspace shaped around you</p><h2 id="persona-title" className="mt-3 text-3xl font-semibold tracking-tight md:text-4xl">How will you use <span className="text-teal-300">ProofLoop?</span></h2><p className="mt-3 text-sm leading-6 text-slate-400">Choose the perspective that best describes you. You can switch personas anytime; all roles use the same reliability engine.</p></div><div className="mt-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{personas.map(item => { const Icon=item.icon; return <button key={item.id} onClick={() => choosePersona(item.id)} className="group relative overflow-hidden rounded-2xl border border-white/10 bg-[#101f32] p-5 text-left transition duration-300 hover:-translate-y-1 hover:border-teal-300/40 hover:bg-[#14263b] hover:shadow-2xl focus-visible:outline-teal-300"><div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-br from-teal-400/10 to-blue-400/5"/><div className="relative"><div className="flex items-center justify-between"><span className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-[#0b1828] text-teal-200"><Icon size={20}/></span><ArrowUpRight size={16} className="text-slate-600 transition group-hover:-translate-y-1 group-hover:translate-x-1 group-hover:text-teal-300"/></div><p className="mt-5 text-xl font-semibold">{item.name}</p><p className="mt-0.5 text-xs font-medium text-teal-300">{item.role}</p><p className="mt-4 text-sm font-medium text-slate-200">“{item.tagline}”</p><p className="mt-2 min-h-[76px] text-xs leading-5 text-slate-400">{item.description}</p><div className="mt-4 border-t border-white/[.07] pt-3 text-[10px] font-medium uppercase tracking-wider text-slate-500">{item.focus}</div></div></button>; })}</div><p className="mt-6 text-center text-[11px] text-slate-500">Personas are representative journeys, not real user profiles. Change your choice anytime from the top bar.</p></div></div>}
-    {showCreate && <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onMouseDown={e=>{if(e.target===e.currentTarget)setShowCreate(false);}}><div role="dialog" aria-modal="true" aria-labelledby="experiment-dialog-title" className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#101e30] p-6 shadow-2xl"><div className="flex items-start justify-between"><div><h3 id="experiment-dialog-title" className="text-lg font-semibold">Configure an experiment</h3><p className="mt-1 text-xs text-slate-400">The first milestone begins with five reviewable questions.</p></div><button onClick={() => setShowCreate(false)} className="text-slate-400 hover:text-white">✕</button></div><label className="mt-6 block text-xs font-medium text-slate-300">Experiment name<input value={experimentName} onChange={e=>setExperimentName(e.target.value)} placeholder="e.g. Indic code-mix factuality pilot" className="mt-2 w-full rounded-xl border border-white/10 bg-[#0b1828] px-3 py-3 text-sm outline-none focus:border-teal-400"/></label><label className="mt-4 block text-xs font-medium text-slate-300">Input language<select value={language} onChange={e=>setLanguage(e.target.value)} className="mt-2 w-full rounded-xl border border-white/10 bg-[#0b1828] px-3 py-3 text-sm outline-none focus:border-teal-400">{(languageRegistry.length ? languageRegistry : [{name:'English',code:'en-IN'}]).map(item=><option key={item.code} value={item.name}>{item.name} ({item.code})</option>)}</select></label><label className="mt-4 block text-xs font-medium text-slate-300">Writing format<select value={writingFormat} onChange={e=>setWritingFormat(e.target.value)} className="mt-2 w-full rounded-xl border border-white/10 bg-[#0b1828] px-3 py-3 text-sm outline-none focus:border-teal-400"><option value="native">Native script</option><option value="romanized">Romanized</option><option value="code_mixed">Code-mixed</option></select></label><p className="mt-2 text-[10px] leading-4 text-slate-500">All languages and formats can be selected. Provider support and actual evaluation status are displayed separately; selecting a language does not imply validated accuracy.</p><div className="mt-4 rounded-xl border border-white/10 bg-[#0b1828] p-3 text-xs leading-5 text-slate-300">Provider status: <b className={providerConfigured ? 'text-teal-300' : 'text-amber-300'}>{providerConfigured ? 'Sarvam connected' : 'Not configured'}</b>. Provider credentials stay on the server; never place API keys in the browser.</div>{notice&&<p className="mt-3 text-xs text-slate-300">{notice}</p>}{createdExperimentId && <div className="mt-4 rounded-xl border border-teal-400/15 p-3"><div className="text-xs font-semibold text-teal-200">Experiment {createdExperimentId}</div><button disabled={busy || !providerConfigured} onClick={generateQuestions} className="mt-3 rounded-lg bg-teal-400 px-3 py-2 text-xs font-bold text-[#05201f] disabled:opacity-40">{busy ? 'Working…' : 'Generate five questions'}</button>{questions.map(question=><div key={question.id} className="mt-3 rounded-lg border border-white/10 bg-[#0b1828] p-3"><div className="text-xs leading-5">{question.question_text}</div><div className="mt-2 flex items-center justify-between"><span className="text-[10px] text-slate-500">{question.challenge_type} · {question.difficulty}</span><button onClick={()=>approveQuestion(question)} className="rounded-md border border-teal-400/20 px-2 py-1 text-[10px] text-teal-300">{question.status === 'APPROVED' ? 'Approved ✓' : 'Approve question'}</button>{question.status === 'APPROVED' && <span className="text-[10px] text-blue-200">Available in Ravi's review desk</span>}</div></div>)}{questions.length>0 && <button disabled={busy || !questions.some(q=>q.status==='APPROVED')} onClick={runApprovedQuestions} className="mt-3 w-full rounded-lg bg-blue-500 px-3 py-2.5 text-xs font-bold text-white disabled:opacity-40">Run approved questions × 3</button>}{runSummary&&<p className="mt-2 text-xs text-teal-300">{runSummary}</p>}</div>}<div className="mt-6 flex justify-end gap-2"><button onClick={()=>setShowCreate(false)} className="rounded-xl border border-white/10 px-4 py-2.5 text-xs text-slate-300">Close</button><button onClick={startExperiment} className="rounded-xl bg-teal-400 px-4 py-2.5 text-xs font-bold text-[#05201f]">Save configuration</button></div></div></div>}
+    {showPersonaPicker && portalReady && createPortal(<div className="fixed inset-0 z-[10000] flex items-center justify-center overflow-y-auto bg-[#050b14]/90 p-4 backdrop-blur-xl"><div role="dialog" aria-modal="true" aria-labelledby="persona-title" className="my-auto w-full max-w-5xl rounded-3xl border border-white/10 bg-[#0d1b2d] p-6 shadow-2xl md:p-9"><div className="mx-auto max-w-2xl text-center"><div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-400/10 text-teal-300"><Sparkles size={23}/></div><p className="text-[10px] font-semibold uppercase tracking-[.28em] text-teal-300">A workspace shaped around you</p><h2 id="persona-title" className="mt-3 text-3xl font-semibold tracking-tight md:text-4xl">How will you use <span className="text-teal-300">ProofLoop?</span></h2><p className="mt-3 text-sm leading-6 text-slate-400">Choose the perspective that best describes you. You can switch personas anytime; all roles use the same reliability engine.</p></div><div className="mt-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{personas.map(item => { const Icon=item.icon; return <button key={item.id} onClick={() => choosePersona(item.id)} className="group relative overflow-hidden rounded-2xl border border-white/10 bg-[#101f32] p-5 text-left transition duration-300 hover:-translate-y-1 hover:border-teal-300/40 hover:bg-[#14263b] hover:shadow-2xl focus-visible:outline-teal-300"><div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-br from-teal-400/10 to-blue-400/5"/><div className="relative"><div className="flex items-center justify-between"><span className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-[#0b1828] text-teal-200"><Icon size={20}/></span><ArrowUpRight size={16} className="text-slate-600 transition group-hover:-translate-y-1 group-hover:translate-x-1 group-hover:text-teal-300"/></div><p className="mt-5 text-xl font-semibold">{item.name}</p><p className="mt-0.5 text-xs font-medium text-teal-300">{item.role}</p><p className="mt-4 text-sm font-medium text-slate-200">“{item.tagline}”</p><p className="mt-2 min-h-[76px] text-xs leading-5 text-slate-400">{item.description}</p><div className="mt-4 border-t border-white/[.07] pt-3 text-[10px] font-medium uppercase tracking-wider text-slate-500">{item.focus}</div></div></button>; })}</div><p className="mt-6 text-center text-[11px] text-slate-500">Personas are representative journeys, not real user profiles. Change your choice anytime from the top bar.</p></div></div>, document.body)}
+    {showCreate && portalReady && createPortal(<div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onMouseDown={e=>{if(e.target===e.currentTarget)setShowCreate(false);}}><div role="dialog" aria-modal="true" aria-labelledby="experiment-dialog-title" className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#101e30] p-6 shadow-2xl"><div className="flex items-start justify-between"><div><h3 id="experiment-dialog-title" className="text-lg font-semibold">Configure an experiment</h3><p className="mt-1 text-xs text-slate-400">The first milestone begins with five reviewable questions.</p></div><button onClick={() => setShowCreate(false)} className="text-slate-400 hover:text-white">✕</button></div><label className="mt-6 block text-xs font-medium text-slate-300">Experiment name<input value={experimentName} onChange={e=>setExperimentName(e.target.value)} placeholder="e.g. Indic code-mix factuality pilot" className="mt-2 w-full rounded-xl border border-white/10 bg-[#0b1828] px-3 py-3 text-sm outline-none focus:border-teal-400"/></label><label className="mt-4 block text-xs font-medium text-slate-300">Input language<select value={language} onChange={e=>setLanguage(e.target.value)} className="mt-2 w-full rounded-xl border border-white/10 bg-[#0b1828] px-3 py-3 text-sm outline-none focus:border-teal-400">{(languageRegistry.length ? languageRegistry : [{name:'English',code:'en-IN'}]).map(item=><option key={item.code} value={item.name}>{item.name} ({item.code})</option>)}</select></label><label className="mt-4 block text-xs font-medium text-slate-300">Writing format<select value={writingFormat} onChange={e=>setWritingFormat(e.target.value)} className="mt-2 w-full rounded-xl border border-white/10 bg-[#0b1828] px-3 py-3 text-sm outline-none focus:border-teal-400"><option value="native">Native script</option><option value="romanized">Romanized</option><option value="code_mixed">Code-mixed</option></select></label><p className="mt-2 text-[10px] leading-4 text-slate-500">All languages and formats can be selected. Provider support and actual evaluation status are displayed separately; selecting a language does not imply validated accuracy.</p><div className="mt-4 rounded-xl border border-white/10 bg-[#0b1828] p-3 text-xs leading-5 text-slate-300">Provider status: <b className={providerConfigured ? 'text-teal-300' : 'text-amber-300'}>{providerConfigured ? 'Sarvam connected' : 'Not configured'}</b>. Provider credentials stay on the server; never place API keys in the browser.</div>{notice&&<p className="mt-3 text-xs text-slate-300">{notice}</p>}{createdExperimentId && <div className="mt-4 rounded-xl border border-teal-400/15 p-3"><div className="text-xs font-semibold text-teal-200">Experiment {createdExperimentId}</div><button disabled={busy || !providerConfigured} onClick={generateQuestions} className="mt-3 rounded-lg bg-teal-400 px-3 py-2 text-xs font-bold text-[#05201f] disabled:opacity-40">{busy ? 'Working…' : 'Generate five questions'}</button>{questions.map(question=><div key={question.id} className="mt-3 rounded-lg border border-white/10 bg-[#0b1828] p-3"><div className="text-xs leading-5">{question.question_text}</div><div className="mt-2 flex items-center justify-between"><span className="text-[10px] text-slate-500">{question.challenge_type} · {question.difficulty}</span><button onClick={()=>approveQuestion(question)} className="rounded-md border border-teal-400/20 px-2 py-1 text-[10px] text-teal-300">{question.status === 'APPROVED' ? 'Approved ✓' : 'Approve question'}</button>{question.status === 'APPROVED' && <span className="text-[10px] text-blue-200">Available in Ravi's review desk</span>}</div></div>)}{questions.length>0 && <button disabled={busy || !questions.some(q=>q.status==='APPROVED')} onClick={runApprovedQuestions} className="mt-3 w-full rounded-lg bg-blue-500 px-3 py-2.5 text-xs font-bold text-white disabled:opacity-40">Run approved questions × 3</button>}{runSummary&&<p className="mt-2 text-xs text-teal-300">{runSummary}</p>}</div>}<div className="mt-6 flex justify-end gap-2"><button onClick={()=>setShowCreate(false)} className="rounded-xl border border-white/10 px-4 py-2.5 text-xs text-slate-300">Close</button><button onClick={startExperiment} className="rounded-xl bg-teal-400 px-4 py-2.5 text-xs font-bold text-[#05201f]">Save configuration</button></div></div>, document.body)}
   </main>;
 }
