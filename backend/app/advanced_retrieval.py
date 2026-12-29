@@ -66,7 +66,14 @@ async def _embed(texts: list[str]) -> list[list[float]]:
     data = payload.get("data", [])
     if not isinstance(data, list) or len(data) != len(texts):
         raise ValueError("Embedding provider returned an unexpected number of vectors.")
-    data.sort(key=lambda item: item.get("index", 0))
+    # Provider response order is not guaranteed. Require a complete, unique
+    # zero-based index set before aligning vectors with the input texts.
+    indices = [item.get("index") if isinstance(item, dict) else None for item in data]
+    if any(isinstance(index, bool) or not isinstance(index, int) for index in indices):
+        raise ValueError("Embedding provider returned an invalid vector index.")
+    if sorted(indices) != list(range(len(texts))):
+        raise ValueError("Embedding provider returned missing or duplicate vector indices.")
+    data.sort(key=lambda item: item["index"])
     vectors = []
     for item in data:
         vector = item.get("embedding")
