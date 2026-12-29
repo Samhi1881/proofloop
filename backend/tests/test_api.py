@@ -643,3 +643,15 @@ def test_experiment_bounds_total_target_model_calls():
             "name": "Maximum allowed call budget", "question_count": 10, "repetitions": 10
         })
         assert maximum.status_code == 201
+
+
+def test_language_analysis_endpoint_reports_scripts_without_guessing_language(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "language-analysis-api.db")
+    with TestClient(main.app) as client:
+        response = client.post("/api/v1/language/analyze", json={"text": "The report says भारत is growing"})
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["script_mixed"] is True
+        assert payload["possible_code_mixing"] is True
+        assert payload["language_identification"] == "NOT_INFERRED"
+        assert "Devanagari" in payload["scripts_detected"]
