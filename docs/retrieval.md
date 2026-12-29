@@ -84,7 +84,7 @@ The input has an `annotations` array. Each entry requires `case_id`, a pseudonym
 
 - Evidence is manually curated; source URLs are metadata and are not fetched automatically.
 - Retrieval is still corpus-wide and in-process, so it is intended for a small prototype corpus.
-- Cross-encoder reranking, automatic language identification, token-level code-switch detection, transliteration-aware matching, source authority scoring and contradiction-aware ranking remain future work. Dense retrieval is optional and requires an explicitly configured embeddings endpoint. The evaluation scripts still need a sufficiently sized human-adjudicated held-out dataset.
+- Cross-encoder reranking is now an optional second-stage adapter. Configure `PROOFLOOP_RERANK_BASE_URL`, `PROOFLOOP_RERANK_API_KEY` and `PROOFLOOP_RERANK_MODEL` for a Cohere-compatible `/rerank` endpoint. It reranks the RRF candidate set and falls back to the RRF ordering if the provider fails or returns invalid results. The adapter is not enabled by default and has not been benchmarked against multilingual human relevance labels. Automatic language identification, token-level code-switch detection, transliteration-aware matching, source authority scoring and contradiction-aware ranking remain future work. Dense retrieval is optional and requires an explicitly configured embeddings endpoint. The evaluation scripts still need a sufficiently sized human-adjudicated held-out dataset.
 - Evaluate recall@k, MRR/nDCG, evidence sufficiency, and per-language performance on a held-out, human-reviewed query set before making quality claims.
 
 
@@ -127,3 +127,8 @@ Each case must include `gold_verdict` and a `probabilities` object with `SUPPORT
 ## Script-level language diagnostics
 
 `POST /api/v1/language/analyze` reports Unicode script counts, token-level dominant scripts and whether Latin and non-Latin scripts are mixed. It deliberately returns `NOT_INFERRED` for language identification: script patterns cannot reliably distinguish English from Romanized Indian languages. Token-level language identification, transliteration generation and language-wise quality validation remain unimplemented.
+
+
+### Optional cross-encoder reranking
+
+The hybrid retrieval adapter can call a Cohere-compatible rerank API after RRF candidate fusion. It submits only the claim query and retrieved passage texts, validates returned candidate indices and finite relevance scores, and uses the rerank order for the final shortlist. If the endpoint is unconfigured, the RRF order is retained. If the endpoint fails or returns no valid candidates, the system records a warning and safely falls back to RRF. Reranker scores are ranking signals only; they are not support probabilities. Benchmark Recall@K, MRR and nDCG with and without reranking on the same held-out human-labelled multilingual query set before deciding whether to enable it.
