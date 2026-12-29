@@ -110,3 +110,20 @@ Each verification accepts up to two reviews from distinct reviewer labels. The f
 
 
 A disputed pair can receive one final review from a third, distinct reviewer. That decision closes the case as `ADJUDICATED_BY_THIRD_REVIEWER`; it is recorded separately from two-review consensus. A fourth review is rejected. The third reviewer is the final adjudicator in the exported benchmark case. Reviewer labels are still self-reported, so this workflow provides procedural separation, not identity authentication or a guarantee of unbiased adjudication.
+
+
+## Confidence calibration evaluation
+
+The verifier's current confidence field is a model-reported score and must not be described as calibrated. For a separate, labelled validation set containing a probability distribution over all three verdicts, fit a post-hoc temperature on validation only:
+
+```bash
+cd backend
+python scripts/evaluate_calibration.py fit path/to/validation-probabilities.json --output calibration.json
+python scripts/evaluate_calibration.py evaluate path/to/held-out-test-probabilities.json --temperature calibration.json --output calibration-test.json
+```
+
+Each case must include `gold_verdict` and a `probabilities` object with `SUPPORTED`, `CONTRADICTED`, and `INSUFFICIENT_EVIDENCE` values that sum to one. The report includes NLL, multiclass Brier score, top-label ECE, accuracy, and confidence-threshold coverage/accuracy. The evaluator does not create probabilities from a categorical verdict or prove that the underlying model scores are calibrated. Keep validation and test datasets separate, and do not tune the temperature on the held-out test set.
+
+## Script-level language diagnostics
+
+`POST /api/v1/language/analyze` reports Unicode script counts, token-level dominant scripts and whether Latin and non-Latin scripts are mixed. It deliberately returns `NOT_INFERRED` for language identification: script patterns cannot reliably distinguish English from Romanized Indian languages. Token-level language identification, transliteration generation and language-wise quality validation remain unimplemented.
