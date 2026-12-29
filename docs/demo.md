@@ -19,7 +19,7 @@ cd frontend
 npm run dev
 ```
 
-Open http://localhost:3000. API docs are at http://localhost:8000/docs.
+Open http://localhost:3000. The frontend defaults to the local API at http://127.0.0.1:8001. API docs are at http://127.0.0.1:8001/docs.
 
 In a third terminal, from the repository root:
 ```powershell
@@ -83,7 +83,7 @@ A retest marked SUPPORTED is the configured verifier's assessment, not a formal 
 
 ## Troubleshooting
 
-- **API offline:** check Terminal A and http://localhost:8000/health.
+- **API offline:** check Terminal A and http://127.0.0.1:8001/health.
 - **Provider not configured:** check the backend's effective environment. Root `.env` is loaded before `backend/.env`; existing root values can take precedence. Restart uvicorn after changing environment values.
 - **Verifier not independent:** check all four `PROOFLOOP_VERIFIER_*` settings in the environment actually loaded by the backend, then restart it.
 - **No evidence retrieved:** confirm the source text was saved, then search using distinctive words from the claim. BM25 is lexical; it will not infer semantic equivalence.
