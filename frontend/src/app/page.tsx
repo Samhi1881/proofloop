@@ -237,7 +237,7 @@ export default function Home() {
     if (!createdExperimentId) return;
     setBusy(true); setNotice('Running approved questions against the target model…');
     try {
-      const response = await fetch(`${API_BASE_URL}/api/v1/experiments/${createdExperimentId}/run`, { method: `POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+      const response = await fetch(`${API_BASE_URL}/api/v1/experiments/${createdExperimentId}/run`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Model run failed');
       setRunSummary(`${data.succeeded} successful · ${data.failed} failed · ${data.count} total runs`);
@@ -276,7 +276,7 @@ export default function Home() {
   }
 
   async function verifyRun(runId: string) {
-    const response = await fetch(`${API_BASE_URL}/api/v1/model-runs/${runId}/verify`, { method: `POST' });
+    const response = await fetch(`${API_BASE_URL}/api/v1/model-runs/${runId}/verify`, { method: 'POST' });
     const data = await response.json();
     if (!response.ok) throw new Error(data.detail || 'Claim verification failed');
     setClaims(current => [...current, ...(data.claims ?? [])]);
@@ -284,7 +284,7 @@ export default function Home() {
 
   async function correctCard(cardId: string) {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/v1/failure-cards/${cardId}/correct`, { method: `POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+      const response = await fetch(`${API_BASE_URL}/api/v1/failure-cards/${cardId}/correct`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Correction failed');
       setCorrectionDraft({ id: data.correction_id, response: data.corrected_response });
@@ -296,7 +296,7 @@ export default function Home() {
     if (!correctionDraft) return;
     setBusy(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/v1/corrections/${correctionDraft.id}/retest`, { method: `POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+      const response = await fetch(`${API_BASE_URL}/api/v1/corrections/${correctionDraft.id}/retest`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Retest failed');
       setRetestResult(`Independent retest: ${data.verdict}. ${data.rationale}`);
