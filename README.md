@@ -49,7 +49,7 @@ python -m venv .venv
 pip install -r requirements.txt
 cp .env.example .env
 # Edit backend/.env: OPENAI_API_KEY and OPENAI_MODEL
-uvicorn app.main:app --reload --port 8000
+uvicorn app.main:app --reload --port 8001
 ```
 
 ### Frontend
