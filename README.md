@@ -62,7 +62,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000. API docs: http://localhost:8000/docs.
+Open http://localhost:3000. The frontend defaults to the local API at http://127.0.0.1:8001; set `NEXT_PUBLIC_API_BASE_URL` before building when using another API host. API docs: http://127.0.0.1:8001/docs.
 
 ### End-to-end workflow
 
