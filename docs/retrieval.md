@@ -132,3 +132,17 @@ Each case must include `gold_verdict` and a `probabilities` object with `SUPPORT
 ### Optional cross-encoder reranking
 
 The hybrid retrieval adapter can call a Cohere-compatible rerank API after RRF candidate fusion. It submits only the claim query and retrieved passage texts, validates returned candidate indices and finite relevance scores, and uses the rerank order for the final shortlist. If the endpoint is unconfigured, the RRF order is retained. If the endpoint fails or returns no valid candidates, the system records a warning and safely falls back to RRF. Reranker scores are ranking signals only; they are not support probabilities. Benchmark Recall@K, MRR and nDCG with and without reranking on the same held-out human-labelled multilingual query set before deciding whether to enable it.
+
+
+## Optional NLI-style evidence signals
+
+When `PROOFLOOP_NLI_BASE_URL`, `PROOFLOOP_NLI_API_KEY`, and
+`PROOFLOOP_NLI_MODEL` are all configured, ProofLoop can request an auxiliary
+claim/passage relation label: `ENTAILMENT`, `CONTRADICTION`, or `NEUTRAL`.
+This is an OpenAI-compatible chat endpoint using an NLI-style classification
+prompt, not a locally hosted or benchmark-validated NLI model. Signals are
+attached to matching evidence passages for inspection; they do not override the
+four-way verifier verdict, confidence, or mandatory human review. Missing,
+invalid, or unavailable provider responses produce no signal and a warning.
+Evaluate per-language precision/recall against human-adjudicated pairs before
+using these signals in any routing or verdict policy.
