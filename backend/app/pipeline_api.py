@@ -309,6 +309,9 @@ def claims_for_experiment(experiment_id: str):
 @router.post("/verifications/{verification_id}/review",status_code=201)
 def review_claim(verification_id: str,payload: ReviewCreate):
     with connection() as db:
+        # Serialize review submissions so concurrent requests cannot both
+        # observe the same prior-review count and bypass the adjudication limit.
+        db.execute("BEGIN IMMEDIATE")
         row=db.execute("""SELECT v.*,c.id AS claim_id,c.experiment_id,c.run_id FROM verifications v
             JOIN claims c ON c.id=v.claim_id WHERE v.id=?""",(verification_id,)).fetchone()
         if row is None: raise HTTPException(status_code=404,detail="Verification not found.")
