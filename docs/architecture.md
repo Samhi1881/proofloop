@@ -32,6 +32,12 @@ Each stage stores identifiers linking it to the original experiment/run. Model v
 - Retest refuses to use the same model identifier as the original target model.
 - Provider secrets are not sent to the browser.
 
+## Research target architecture and staged roadmap
+
+The research target is a claim-level pipeline with lexical + multilingual dense retrieval, Reciprocal Rank Fusion, cross-encoder reranking, evidence-conditioned verification, calibrated abstention and human adjudication. These are proposed enhancements, not all current capabilities. BM25 remains the required baseline; add dense retrieval, reranking, NLI signals or adaptive routing only behind measurable comparisons on held-out, human-labelled data. The first adaptive controller should be transparent and rule-based; a learned policy is future work after sufficient adjudicated observations exist.
+
+The implementation phases, six-criterion rubric mapping, acceptance gates, metrics, five-minute judge demo and demo/submission definitions are maintained in [the end-to-end implementation and demo plan](end-to-end-demo-plan.md).
+
 ## Explicit implementation boundaries
 
 The current retriever is lexical BM25 over manually curated text. There is no external crawler, PDF ingestion, dense multilingual embedding, hybrid fusion, reranker, automatic language identification, token-level code-switch detection, transliteration, calibrated NLI classifier, multi-tenant authentication or production rate limiting. Language profiles are metadata and are not evidence of measured language capability. See [security](security.md), [language analysis](../research/indic_language_analysis.md) and [benchmark status](../research/benchmark_results.md).

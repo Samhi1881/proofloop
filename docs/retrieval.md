@@ -84,7 +84,7 @@ The input has an `annotations` array. Each entry requires `case_id`, a pseudonym
 
 - Evidence is manually curated; source URLs are metadata and are not fetched automatically.
 - Retrieval is still corpus-wide and in-process, so it is intended for a small prototype corpus.
-- Cross-language semantic retrieval, transliteration-aware matching, source authority scoring, contradiction-aware ranking, and retrieval benchmarks remain future work.
+- Cross-encoder reranking is now an optional second-stage adapter. Configure `PROOFLOOP_RERANK_BASE_URL`, `PROOFLOOP_RERANK_API_KEY` and `PROOFLOOP_RERANK_MODEL` for a Cohere-compatible `/rerank` endpoint. It reranks the RRF candidate set and falls back to the RRF ordering if the provider fails or returns invalid results. The adapter is not enabled by default and has not been benchmarked against multilingual human relevance labels. Automatic language identification, token-level code-switch detection, transliteration-aware matching, source authority scoring and contradiction-aware ranking remain future work. Dense retrieval is optional and requires an explicitly configured embeddings endpoint. The evaluation scripts still need a sufficiently sized human-adjudicated held-out dataset.
 - Evaluate recall@k, MRR/nDCG, evidence sufficiency, and per-language performance on a held-out, human-reviewed query set before making quality claims.
 
 
@@ -110,3 +110,41 @@ Each verification accepts up to two reviews from distinct reviewer labels. The f
 
 
 A disputed pair can receive one final review from a third, distinct reviewer. That decision closes the case as `ADJUDICATED_BY_THIRD_REVIEWER`; it is recorded separately from two-review consensus. A fourth review is rejected. The third reviewer is the final adjudicator in the exported benchmark case. Reviewer labels are still self-reported, so this workflow provides procedural separation, not identity authentication or a guarantee of unbiased adjudication.
+
+
+## Confidence calibration evaluation
+
+The verifier's current confidence field is a model-reported score and must not be described as calibrated. For a separate, labelled validation set containing a probability distribution over all three verdicts, fit a post-hoc temperature on validation only:
+
+```bash
+cd backend
+python scripts/evaluate_calibration.py fit path/to/validation-probabilities.json --output calibration.json
+python scripts/evaluate_calibration.py evaluate path/to/held-out-test-probabilities.json --temperature calibration.json --output calibration-test.json
+```
+
+Each case must include `gold_verdict` and a `probabilities` object with `SUPPORTED`, `CONTRADICTED`, and `INSUFFICIENT_EVIDENCE` values that sum to one. The report includes NLL, multiclass Brier score, top-label ECE, accuracy, and confidence-threshold coverage/accuracy. The evaluator does not create probabilities from a categorical verdict or prove that the underlying model scores are calibrated. Keep validation and test datasets separate, and do not tune the temperature on the held-out test set.
+
+## Script-level language diagnostics
+
+`POST /api/v1/language/analyze` reports Unicode script counts, token-level dominant scripts and whether Latin and non-Latin scripts are mixed. It deliberately returns `NOT_INFERRED` for language identification: script patterns cannot reliably distinguish English from Romanized Indian languages. Token-level language identification, transliteration generation and language-wise quality validation remain unimplemented.
+
+
+### Optional cross-encoder reranking
+
+The hybrid retrieval adapter can call a Cohere-compatible rerank API after RRF candidate fusion. It submits only the claim query and retrieved passage texts, validates returned candidate indices and finite relevance scores, and uses the rerank order for the final shortlist. If the endpoint is unconfigured, the RRF order is retained. If the endpoint fails or returns no valid candidates, the system records a warning and safely falls back to RRF. Reranker scores are ranking signals only; they are not support probabilities. Benchmark Recall@K, MRR and nDCG with and without reranking on the same held-out human-labelled multilingual query set before deciding whether to enable it.
+
+
+## Optional NLI-style evidence signals
+
+When `PROOFLOOP_NLI_BASE_URL`, `PROOFLOOP_NLI_API_KEY`, and
+`PROOFLOOP_NLI_MODEL` are all configured, ProofLoop can request an auxiliary
+claim/passage relation label: `ENTAILMENT`, `CONTRADICTION`, or `NEUTRAL`.
+This is an OpenAI-compatible chat endpoint using an NLI-style classification
+prompt, not a locally hosted or benchmark-validated NLI model. Signals are
+attached to matching evidence passages for inspection; they do not override the
+four-way verifier verdict, confidence, or mandatory human review. Missing,
+invalid, or unavailable provider responses produce no signal and a warning.
+Evaluate per-language precision/recall against human-adjudicated pairs before
+using these signals in any routing or verdict policy.
+
+By default, the external-dataset evaluator does **not** restrict candidate sources to the query's declared language. This makes cross-language candidate retrieval measurable when a query is labelled with one language and its relevant source with another. The `language` field is used for result stratification, not as proof of language identification. Use `--filter-source-language` only for a deliberately monolingual evaluation; the output records this choice in `retrieval_scope`. Report both settings when comparing monolingual and cross-language retrieval.

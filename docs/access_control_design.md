@@ -36,6 +36,10 @@ The backend now creates provider-neutral users, workspaces, workspace_membership
 
 The backend also now has provider-neutral session primitives: cryptographically random opaque session and CSRF tokens, SHA-256 token-hash storage, constant-time CSRF hash comparison, idle and absolute expiry, active-user checks, sliding idle expiry, and session revocation. Workspace membership lookup and role-check helpers query active database membership rather than trusting client-supplied role values. These helpers are unit-tested but are not yet wired into FastAPI dependencies or endpoints.\n\nThis is still not an authentication boundary. No login or OIDC callback, identity proof, cookie issuance, CSRF request middleware/dependency, current-user dependency, route authorization, workspace ownership on existing business tables, or tenant isolation is enabled. Existing API routes remain unauthenticated. Do not expose the service publicly.
 
+## API route policy
+
+The endpoint inventory and intended minimum workspace roles are documented in [API access-control matrix](api-access-matrix.md). Treat that matrix as a target policy, not an active permission system; it must be implemented and tested at every route and query boundary before deployment.
+
 ## Migration sequence
 
 Before planning a migration, run the read-only inventory from `backend/`: `python scripts/inspect_access_control.py /path/to/proofloop.db`. It reports table names, column names, foreign-key relationships, row counts, and ownership gaps without printing row contents or modifying the database. The inventory is a planning aid, not proof of tenant isolation.

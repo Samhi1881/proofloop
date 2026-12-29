@@ -2,9 +2,9 @@ name: ProofLoop CI
 
 on:
   push:
-    branches: [main, "work/**"]
+    branches: [main, "work/**", "demo/**"]
   pull_request:
-    branches: [main]
+    branches: [main, "work/**", "demo/**"]
 
 jobs:
   backend-tests:
