@@ -31,6 +31,10 @@ ProofLoop is an open-source research prototype for stress-testing generative AI 
 - No public benchmark, held-out human-labelled test set, baseline comparison or ablation has been run. See [benchmark status](research/benchmark_results.md).
 - The local prototype has no authentication, tenant isolation, production rate limiting or formal security audit. Do not expose it publicly with sensitive data. See [security posture](docs/security.md).
 
+### Optional dense retrieval
+
+Set `PROOFLOOP_EMBEDDINGS_BASE_URL`, `PROOFLOOP_EMBEDDINGS_API_KEY` and `PROOFLOOP_EMBEDDINGS_MODEL` in the backend environment to enable an OpenAI-compatible embeddings endpoint. The pipeline fuses dense and BM25 rankings with RRF. If no endpoint is configured or it fails, the backend falls back to BM25 and reports the fallback. See [retrieval design and limitations](docs/retrieval.md). Dense retrieval is not a language-quality claim; evaluate the selected model on a held-out, human-adjudicated dataset before making performance claims.
+
 ## Sarvam-105B quick configuration
 
 The existing OpenAI-compatible adapter calls Sarvam through V2 Chat Completions. Put your subscription key in `SARVAM_API_KEY` in the repository-root `.env` or `backend/.env`; the backend automatically selects `https://api.sarvam.ai/v2`, `chat_completions` mode and `sarvam-105b`. Set `OPENAI_MODEL=sarvam-105b-conversations` to use the conversational variant. The legacy `OPENAI_API_KEY` setting remains supported. Never commit either `.env` file. See [Sarvam provider setup](docs/providers/sarvam.md).
