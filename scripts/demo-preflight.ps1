@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 
-$apiBase = if ($env:PROOFLOOP_API_URL) { $env:PROOFLOOP_API_URL.TrimEnd("/") } else { "http://127.0.0.1:8000" }
+$apiBase = if ($env:PROOFLOOP_API_URL) { $env:PROOFLOOP_API_URL.TrimEnd("/") } else { "http://127.0.0.1:8001" }
 $webBase = if ($env:PROOFLOOP_WEB_URL) { $env:PROOFLOOP_WEB_URL.TrimEnd("/") } else { "http://localhost:3000" }
 
 function Check-Endpoint([string]$Name, [string]$Url) {
