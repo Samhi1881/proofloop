@@ -1,3 +1,8 @@
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -37,7 +42,6 @@ def test_session_tokens_are_hashed_and_csrf_is_verified():
     current = datetime(2026, 12, 29, tzinfo=timezone.utc)
     session = access_control.create_session(db, "user-1", now=current)
     stored = db.execute("SELECT token_hash,csrf_token_hash FROM auth_sessions").fetchone()
-
     assert session["session_token"] not in (stored["token_hash"], stored["csrf_token_hash"])
     assert len(stored["token_hash"]) == 64
     resolved = access_control.resolve_session(db, session["session_token"], now=current + timedelta(minutes=1))
@@ -51,12 +55,10 @@ def test_session_expiry_revocation_and_disabled_user_are_enforced():
     seed_user_workspace(db)
     current = datetime(2026, 12, 29, tzinfo=timezone.utc)
     session = access_control.create_session(db, "user-1", now=current, idle_ttl=timedelta(minutes=5))
-
     assert access_control.resolve_session(db, session["session_token"], now=current + timedelta(minutes=6)) is None
     assert access_control.revoke_session(db, session["session_token"], now=current + timedelta(minutes=1)) is True
     assert access_control.revoke_session(db, session["session_token"], now=current + timedelta(minutes=2)) is False
     assert access_control.resolve_session(db, session["session_token"], now=current + timedelta(minutes=2)) is None
-
     db.execute("UPDATE users SET status='DISABLED' WHERE id='user-1'")
     with pytest.raises(ValueError, match="active users"):
         access_control.create_session(db, "user-1", now=current)
@@ -69,28 +71,20 @@ def test_session_lifetimes_must_be_positive_and_idle_not_exceed_absolute():
     with pytest.raises(ValueError, match="positive"):
         access_control.create_session(db, "user-1", now=current, idle_ttl=timedelta(0))
     with pytest.raises(ValueError, match="cannot exceed"):
-        access_control.create_session(
-            db, "user-1", now=current,
-            idle_ttl=timedelta(hours=2), absolute_ttl=timedelta(hours=1),
-        )
+        access_control.create_session(db, "user-1", now=current, idle_ttl=timedelta(hours=2), absolute_ttl=timedelta(hours=1))
 
 
 def test_workspace_roles_require_active_membership_and_valid_role():
     db = make_db()
     seed_user_workspace(db, role="reviewer")
-
-    membership = access_control.require_workspace_role(
-        db, "user-1", "workspace-1", {"reviewer", "admin"},
-    )
+    membership = access_control.require_workspace_role(db, "user-1", "workspace-1", {"reviewer", "admin"})
     assert membership["role"] == "reviewer"
-
     with pytest.raises(PermissionError):
         access_control.require_workspace_role(db, "user-1", "workspace-1", {"owner"})
     with pytest.raises(ValueError, match="non-empty subset"):
         access_control.require_workspace_role(db, "user-1", "workspace-1", set())
     with pytest.raises(ValueError, match="non-empty subset"):
         access_control.require_workspace_role(db, "user-1", "workspace-1", {"superuser"})
-
     db.execute("UPDATE workspace_memberships SET status='REVOKED' WHERE id='membership-1'")
     with pytest.raises(PermissionError):
         access_control.require_workspace_role(db, "user-1", "workspace-1", {"reviewer"})
@@ -100,7 +94,6 @@ def test_inactive_user_or_workspace_cannot_use_membership():
     db = make_db()
     seed_user_workspace(db, workspace_status="SUSPENDED")
     assert access_control.get_workspace_membership(db, "user-1", "workspace-1") is None
-
     db.execute("UPDATE workspaces SET status='ACTIVE' WHERE id='workspace-1'")
     db.execute("UPDATE users SET status='DISABLED' WHERE id='user-1'")
     assert access_control.get_workspace_membership(db, "user-1", "workspace-1") is None
@@ -116,7 +109,6 @@ def test_audit_events_are_immutable_and_reject_credentials():
     )
     event = db.execute("SELECT * FROM audit_events WHERE id=?", (event_id,)).fetchone()
     assert json.loads(event["metadata_json"]) == {"decision": "CONFIRMED", "review_count": 1}
-
     with pytest.raises(ValueError, match="Sensitive audit metadata"):
         access_control.record_audit_event(db, "SESSION_CREATED", metadata={"session_token": "secret"})
     with pytest.raises(sqlite3.IntegrityError, match="immutable"):
