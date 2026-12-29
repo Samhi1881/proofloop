@@ -191,7 +191,7 @@ export default function Home() {
     if (!createdExperimentId) return;
     setBusy(true); setNotice('Generating questions with the configured provider…');
     try {
-      const response = await fetch(`${API_BASE_URL}/api/v1/experiments/${createdExperimentId}/questions/generate`, { method: `POST' });
+      const response = await fetch(`${API_BASE_URL}/api/v1/experiments/${createdExperimentId}/questions/generate`, { method: 'POST' });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Question generation failed');
       setQuestions(data.items ?? []);
