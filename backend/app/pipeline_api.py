@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from urllib.parse import urlsplit
 from . import reliability, advanced_retrieval
+from .language_analysis import analyze_text
 from .main import connection, chat_completion, require_provider, provider_name, API_KEY, BASE_URL, API_MODE
 
 router = APIRouter(prefix="/api/v1", tags=["reliability"])
@@ -79,6 +80,18 @@ class ModelChoice(BaseModel):
 class QuickCheckCreate(BaseModel):
     question: str = Field(min_length=8, max_length=4000)
     language: str = Field(default="English", max_length=120)
+
+class LanguageAnalysisCreate(BaseModel):
+    text: str = Field(min_length=1, max_length=12000)
+
+@router.post("/language/analyze")
+def language_analyze(payload: LanguageAnalysisCreate):
+    """Return script-level diagnostics without guessing the user language."""
+    try:
+        return analyze_text(payload.text)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
 
 @router.post("/checks", status_code=201)
 async def create_quick_check(payload: QuickCheckCreate):
