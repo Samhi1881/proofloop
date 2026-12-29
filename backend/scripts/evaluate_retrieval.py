@@ -78,7 +78,8 @@ def evaluate(db, queries, k=5, filter_source_language=True):
     rows = []
     for item in queries:
         results = reliability.retrieve_bm25(
-            db, item["query"], limit=k,\n            language=item.get("language") if filter_source_language else None
+            db, item["query"], limit=k,
+            language=item.get("language") if filter_source_language else None
         )
         titles = [result["title"] for result in results]
         relevant = item["relevant_titles"]
@@ -130,7 +131,8 @@ def main():
     rendered = json.dumps(result, ensure_ascii=False, indent=2)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(rendered + "\n", encoding="utf-8")
+        args.output.write_text(rendered + "
+", encoding="utf-8")
     print(rendered)
 
 
