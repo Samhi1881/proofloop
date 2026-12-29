@@ -430,3 +430,18 @@ The backend integration test suite is the automated contract for the mocked end-
 ### Implementation update — cross-encoder stage
 
 An optional Cohere-compatible cross-encoder rerank adapter is now wired after BM25+dense RRF candidate fusion. It validates response indices and scores, exposes reranker status/warnings in the verification response, and preserves RRF ordering if reranking is unavailable. Regression tests cover reranking order and invalid candidate indices. It remains opt-in and is not yet demonstrated to improve multilingual retrieval metrics; benchmark it against BM25 and RRF on the same held-out, human-labelled query set before enabling it for a demo.
+
+
+### Implementation status reconciliation — 29 December 2026
+
+This section supersedes any earlier status bullets in this document that conflict with the current branch implementation:
+
+- **Dense retrieval and RRF:** implemented as optional OpenAI-compatible embedding retrieval fused with BM25. It remains disabled unless configured and has not been shown to outperform BM25 on a held-out multilingual benchmark.
+- **Cross-encoder reranking:** implemented as an optional Cohere-compatible stage after RRF. It validates returned indices/scores and falls back to RRF on provider errors or invalid responses. It is not enabled by default and has no demonstrated quality gain yet.
+- **NLI-style evidence signal:** an optional OpenAI-compatible chat-completions adapter now labels claim/passage pairs as ENTAILMENT, CONTRADICTION or NEUTRAL. This is prompt-based auxiliary classification, not a dedicated or benchmark-validated NLI model. It does not replace the four-way verifier verdict or human review.
+- **Retrieval evaluation:** the external labelled-dataset evaluator now defaults to a cross-language candidate pool; use `--filter-source-language` for monolingual-only evaluation. It reports aggregate and query-language-stratified Recall@K, MRR and nDCG@K. This tooling does not supply a human-labelled benchmark.
+- **Embedding response validation:** returned embedding indices are checked for uniqueness, type, range and complete coverage before vectors are aligned with input texts.
+
+The following remain not implemented or not validated: automatic language identification; token-level language tagging for code-switching; transliteration-aware/cross-script candidate generation; a learned adaptive router; independently human-adjudicated held-out benchmark results; retrieval/verifier ablations; empirical per-language reliability claims; production authentication, tenant isolation, rate limiting and security assessment; and a live browser walkthrough with real provider credentials.
+
+CI passing establishes that the checked-in code builds and automated tests pass. It does not establish retrieval quality, model accuracy, provider availability, language coverage or production readiness. The project language scope remains Indian English–regional-language code-mixing broadly; do not hard-code or imply validation for a particular regional language without evidence.
