@@ -55,17 +55,22 @@ def build_database(sources):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", type=Path, help="JSON file containing sources and labelled queries")
-    parser.add_argument("--k", type=int, default=5)\n    parser.add_argument("--filter-source-language", action="store_true",\n                        help="Restrict each query to sources tagged with the same language (monolingual evaluation only).")
+    parser.add_argument("--k", type=int, default=5)
+    parser.add_argument("--filter-source-language", action="store_true",
+                        help="Restrict each query to sources tagged with the same language (monolingual evaluation only).")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.k < 1:
         parser.error("--k must be at least 1")
     try:
         sources, queries = load_dataset(args.dataset)
-        result = evaluate(build_database(sources), queries, args.k,\n                          filter_source_language=args.filter_source_language)
+        result = evaluate(build_database(sources), queries, args.k,
+                          filter_source_language=args.filter_source_language)
     except (ValueError, json.JSONDecodeError) as error:
         parser.error(str(error))
-    result["benchmark_type"] = "user-supplied labelled dataset"\n    result["retrieval_scope"] = ("monolingual_source_filter" if args.filter_source_language\n                                 else "cross_language_candidate_pool")
+    result["benchmark_type"] = "user-supplied labelled dataset"
+    result["retrieval_scope"] = ("monolingual_source_filter" if args.filter_source_language
+                                 else "cross_language_candidate_pool")
     result["source_count"] = len(sources)
     result["per_language"] = {}
     languages = sorted({item.get("language") or "unspecified" for item in queries})
@@ -74,12 +79,14 @@ def main():
             item for item in queries
             if (item.get("language") or "unspecified") == language
         ]
-        language_result = evaluate(build_database(sources), language_queries, args.k,\n                                       filter_source_language=args.filter_source_language)
+        language_result = evaluate(build_database(sources), language_queries, args.k,
+                                       filter_source_language=args.filter_source_language)
         result["per_language"][language] = language_result["summary"]
     rendered = json.dumps(result, ensure_ascii=False, indent=2)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(rendered + "\n", encoding="utf-8")
+        args.output.write_text(rendered + "
+", encoding="utf-8")
     print(rendered)
 
 
