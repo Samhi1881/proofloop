@@ -38,14 +38,6 @@ export default function MeenaWorkspace({
   onFilterChange,
   onNotice,
 }: MeenaWorkspaceProps) {
-  const reviewedClaims = claims
-    .filter(claim => ['CONFIRMED', 'OVERTURNED'].includes(claim.review_status ?? ''))
-    .filter(claim => teacherFilter === 'ALL' || claim.review_status === teacherFilter)
-    .filter(claim => (
-      claim.claim_text + ' ' + (claim.rationale ?? ' ') + ' ' +
-      (claim.evidence ?? []).map(item => item.title + ' ' + item.text).join(' ')
-    ).toLowerCase().includes(teacherSearch.toLowerCase()));
-
   return (
       <div id="persona-top" className="space-y-6">
                 <section className="rounded-3xl border border-amber-200/15 bg-gradient-to-br from-[#30271b] to-[#101e30] p-8">
@@ -74,6 +66,6 @@ export default function MeenaWorkspace({
                   </article>)}
                 </section>
                 <p className="text-[10px] leading-5 text-slate-500">Teaching takeaways are rule-based prompts derived from the recorded human decision. They are not independently verified lesson content. Inspect the cited evidence before using a case in class.</p>
-              </div>}
+      </div>
   );
 }
