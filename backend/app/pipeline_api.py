@@ -887,8 +887,10 @@ def export_experiment(experiment_id: str):
         experiment_provenance=db.execute("SELECT * FROM experiment_provenance WHERE experiment_id=?",(experiment_id,)).fetchone()
         run_provenance=[dict(row) for row in db.execute("""SELECT rp.* FROM run_provenance rp
             JOIN model_runs mr ON mr.id=rp.run_id WHERE mr.experiment_id=? ORDER BY rp.recorded_at""",(experiment_id,)).fetchall()]
+        verification_attempts=[dict(row) for row in db.execute("""SELECT va.* FROM verification_attempts va
+            JOIN model_runs mr ON mr.id=va.run_id WHERE mr.experiment_id=? ORDER BY va.started_at""",(experiment_id,)).fetchall()]
     return {"experiment":dict(experiment),"experiment_provenance":dict(experiment_provenance) if experiment_provenance else None,
-        "questions":questions,"runs":runs,"run_provenance":run_provenance,"claims":claims,
+        "questions":questions,"runs":runs,"run_provenance":run_provenance,"verification_attempts":verification_attempts,"claims":claims,
         "failure_cards":failures,"exported_at":now(),
         "note":"Export of persisted records only. Missing provenance for older runs is expected; no held-out benchmark performance is implied."}
 
