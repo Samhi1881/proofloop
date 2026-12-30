@@ -7,7 +7,6 @@ metadata. Keep downloaded benchmark data outside Git.
 import argparse
 import json
 from pathlib import Path
-from collections import Counter
 
 
 def read_jsonl(path):
@@ -32,6 +31,8 @@ def safe_div(numerator, denominator):
 
 
 def classification_metrics(gold, predicted, labels):
+    if len(gold) != len(predicted):
+        raise ValueError("Gold and prediction arrays must have identical lengths.")
     matrix = {label: {other: 0 for other in labels} for label in labels}
     for actual, guess in zip(gold, predicted):
         if actual not in matrix or guess not in matrix:
@@ -136,8 +137,12 @@ def span_token_set(spans):
     return tokens
 
 
-def score_ragtruth(gold_path, prediction_path):
+def score_ragtruth(gold_path, prediction_path, split="all"):
     gold_rows = read_jsonl(gold_path)
+    if split != "all":
+        gold_rows = [row for row in gold_rows if str(row.get("split", "")).casefold() == split.casefold()]
+        if not gold_rows:
+            raise ValueError(f"No RAGTruth rows found for split={split!r}. Check the official file and split name.")
     predictions = load_predictions(prediction_path)
     tp = fp = fn = 0
     case_gold, case_pred = [], []
@@ -211,14 +216,14 @@ def main():
     parser.add_argument("--gold", type=Path, required=True, help="Official benchmark split file")
     parser.add_argument("--predictions", type=Path, required=True, help="ProofLoop predictions in JSONL")
     parser.add_argument("--task", default="qa", help="HaluEval task: qa, dialogue or summarization")
-    parser.add_argument("--split", default="test", help="Official split name recorded in report")
+    parser.add_argument("--split", default="test", help="Official split name; RAGTruth supports train/test/all")
     parser.add_argument("--model", default="unspecified", help="Model/system identifier")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.benchmark == "fever":
         result = score_fever(args.gold, args.predictions)
     elif args.benchmark == "ragtruth":
-        result = score_ragtruth(args.gold, args.predictions)
+        result = score_ragtruth(args.gold, args.predictions, args.split)
     else:
         result = score_halueval(args.gold, args.predictions, args.task)
     result["split"] = args.split
