@@ -296,7 +296,7 @@ def retrieve_bm25(db, query: str, limit: int = 5, language: str | None = None):
         # permit a strong IDF-weighted character match as a fallback; weak
         # fuzzy matches alone remain excluded.
         meaningful_overlap = _has_meaningful_overlap(query, row["text"])
-        if not ((lexical_score > 0 and meaningful_overlap) or fuzzy_score >= 0.42):
+        if not (meaningful_overlap or fuzzy_score >= 0.42):
             continue
         base_score = lexical_score + (0.35 * fuzzy_score)
         language_match = bool(language and language.casefold() != "unknown" and
