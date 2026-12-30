@@ -8,7 +8,13 @@ from pathlib import Path
 
 SOURCES = {
     "fever": {
+        # Labelled benchmark claims. paper_dev is a smaller reproduction split;
+        # shared_task_dev is the full labelled shared-task development set.
+        "shared_task_dev.jsonl": "https://fever.ai/download/fever/shared_task_dev.jsonl",
         "paper_dev.jsonl": "https://fever.ai/download/fever/paper_dev.jsonl",
+        # Large June 2017 Wikipedia sentence corpus is required for FEVER-style
+        # retrieval and exact page/sentence evidence evaluation.
+        "wiki-pages.zip": "https://fever.ai/download/fever/wiki-pages.zip",
     },
     "ragtruth": {
         "response.jsonl": "https://raw.githubusercontent.com/ParticleMedia/RAGTruth/main/dataset/response.jsonl",
@@ -55,11 +61,15 @@ def main():
     parser.add_argument("--root", type=Path, default=Path("backend/data/public_benchmarks"))
     parser.add_argument("--datasets", nargs="+", choices=[*SOURCES, "all"], default=["all"])
     parser.add_argument("--force", action="store_true")
+    parser.add_argument("--include-fever-wiki", action="store_true",
+                        help="Also download the large FEVER June 2017 Wikipedia dump (wiki-pages.zip).")
     args = parser.parse_args()
     selected = list(SOURCES) if "all" in args.datasets else args.datasets
     records = []
     for dataset in selected:
         for filename, url in SOURCES[dataset].items():
+            if dataset == "fever" and filename == "wiki-pages.zip" and not args.include_fever_wiki:
+                continue
             records.append({"dataset": dataset, **download(url, args.root / dataset / filename, args.force)})
     manifest = {
         "created_at": datetime.now(timezone.utc).isoformat(),
