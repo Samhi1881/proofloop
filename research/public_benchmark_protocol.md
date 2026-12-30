@@ -22,13 +22,30 @@ FEVER has SUPPORTS, REFUTES and NOT ENOUGH INFO labels. Its evidence annotations
 5. Keep predictions in JSONL with stable official sample IDs. Report missing prediction IDs and scored sample counts.
 6. Store raw model outputs and ProofLoop intermediate claims/evidence separately from final predictions.
 
+## Download the official files
+
+From the repository root (PowerShell):
+
+~~~powershell
+python backend/scripts/download_public_benchmarks.py --datasets all
+~~~
+
+The downloader stores files locally under backend/data/public_benchmarks/ and writes download_manifest.json with source URLs, byte counts and SHA-256 hashes. The raw files are ignored by Git. To fetch only one dataset, replace all with fever, ragtruth or halueval.
+
+The current acquisition set is deliberately a manageable pilot:
+- FEVER paper_dev.jsonl: labelled development set for pipeline bring-up and development comparisons. Do not call it the hidden official test set.
+- RAGTruth response.jsonl and source_info.jsonl: use the official row-level split field and score test only for final reporting.
+- HaluEval qa_data.json: QA task pilot. Dialogue and summarization are optional follow-on downloads; the scorer supports their paired field formats once those files are present.
+
+For final publication, pin upstream Git commit/release identifiers in addition to the download manifest. Do not overwrite an existing file without --force.
+
 ## Prediction contracts
 
 The scorer is backend/scripts/evaluate_public_benchmarks.py. It is model-agnostic and does not make provider calls. First run ProofLoop and export predictions in these formats.
 
 ### FEVER
 
-Gold input: official labelled FEVER JSONL (train/dev or labelled paper test). Prediction JSONL:
+Gold input: official labelled FEVER JSONL. The downloader obtains `paper_dev.jsonl`, which is a development split, not the hidden test set. Prediction JSONL:
 
 ~~~json
 {"id": 123, "predicted_label": "SUPPORTS", "predicted_evidence": [["Page_Title", 4]]}
@@ -44,7 +61,7 @@ python backend/scripts/evaluate_public_benchmarks.py --benchmark fever --gold ba
 
 ### RAGTruth
 
-Gold input: official response.jsonl. Prediction JSONL:
+Gold input: official response.jsonl. The scorer filters rows by the requested official `split` field (default `test`; use `--split all` only for exploratory analysis). Prediction JSONL:
 
 ~~~json
 {"id": "response-id", "predicted_spans": [{"start": 12, "end": 31}]}
