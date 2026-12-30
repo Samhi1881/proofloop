@@ -28,6 +28,6 @@ The current build is a local research prototype. It is not production-hardened a
 - No comprehensive prompt-injection red-team suite.
 - No upload malware scanning or file parser sandbox because file upload is not implemented.
 - No security audit, penetration test or formal compliance assessment.
-- Evidence URLs are metadata only; the current backend does not crawl arbitrary URLs.
+- The evidence URL endpoint fetches one public HTTPS HTML page and rejects redirects, non-HTML responses and oversized responses. It performs hostname/IP checks before fetching, but the HTTP client's later DNS resolution means this is not a complete DNS-rebinding-resistant egress boundary. It is not a general crawler or PDF parser. Keep the endpoint local and do not accept arbitrary untrusted URLs in a public deployment.
 
-Do not claim compliance or production security certification. The container changes improve process isolation and deployment reliability only; they do not make the application production-ready. Before deployment, add authentication, authorisation, tenant-scoped data access, TLS termination, managed secrets, audit logging, retention controls, rate limits, safe outbound-fetch controls and independent security testing.
+Do not claim compliance or production security certification. The container changes improve process isolation and deployment reliability only; they do not make the application production-ready. Before deployment, add authentication, authorisation, tenant-scoped data access, TLS termination, managed secrets, audit logging, retention controls, rate limits, hardened outbound-fetch controls (prefer an egress proxy with DNS/IP pinning and private-network denial) and independent security testing.
