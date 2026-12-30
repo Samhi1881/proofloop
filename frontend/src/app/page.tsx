@@ -350,6 +350,26 @@ export default function Home() {
     { label: 'Confirmed failures', value: String(failureCards.length), note: 'Human-confirmed only', icon: ShieldAlert },
   ];
 
+  async function exportExperimentBundle(experimentId: string) {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/v1/experiments/${experimentId}/export`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'Experiment export failed.');
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'proofloop-' + experimentId.toLowerCase() + '-export.json';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setNotice('Persisted experiment bundle exported. It contains records, not a held-out benchmark score.');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Experiment export failed.');
+    }
+  }
+
   function exportEvaluationData(format: 'json' | 'csv') {
     const rows = evaluations.map(item => ({
       experiment_id: item.experiment_id,
@@ -487,7 +507,7 @@ export default function Home() {
           </section>
           <section className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6">
             <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">Experiment comparison and exports</h3><p className="mt-1 text-xs text-slate-400">Compare persisted human-adjudicated metrics across experiments. Export the same displayed records for offline analysis.</p></div><div className="flex gap-2"><button disabled={!evaluations.length} onClick={() => exportEvaluationData('csv')} className="rounded-lg border border-white/10 px-3 py-2 text-[11px] font-medium text-slate-200 disabled:opacity-40">Export CSV</button><button disabled={!evaluations.length} onClick={() => exportEvaluationData('json')} className="rounded-lg border border-white/10 px-3 py-2 text-[11px] font-medium text-slate-200 disabled:opacity-40">Export JSON</button></div></div>
-            {evaluations.length < 2 ? <p className="mt-4 text-xs text-slate-500">Create and review at least two experiments to compare their measured metrics. No values are fabricated.</p> : <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[680px] text-left text-xs"><thead className="text-[10px] uppercase tracking-wider text-slate-500"><tr><th className="p-2">Experiment</th><th className="p-2">N</th><th className="p-2">Precision</th><th className="p-2">Recall</th><th className="p-2">F1</th><th className="p-2">Accuracy</th></tr></thead><tbody>{evaluations.map(item=><tr key={item.experiment_id} className="border-t border-white/[.06]"><td className="p-2"><div className="font-medium text-slate-200">{experiments.find(e=>e.id===item.experiment_id)?.name ?? item.experiment_id}</div><div className="text-[9px] text-slate-500">{item.experiment_id}</div></td><td className="p-2 tabular-nums">{item.sample_size}</td>{[item.metrics.precision,item.metrics.recall,item.metrics.f1,item.metrics.accuracy].map((value,index)=><td key={index} className="p-2 tabular-nums">{value===null?'—':(value*100).toFixed(1)+'%'}</td>)}</tr>)}</tbody></table><p className="mt-3 text-[10px] text-amber-200">Compare only runs with compatible datasets, labels and evaluation protocols. These are in-sample descriptive results.</p></div>}
+            {evaluations.length < 2 ? <p className="mt-4 text-xs text-slate-500">Create and review at least two experiments to compare their measured metrics. No values are fabricated.</p> : <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[680px] text-left text-xs"><thead className="text-[10px] uppercase tracking-wider text-slate-500"><tr><th className="p-2">Experiment</th><th className="p-2">N</th><th className="p-2">Precision</th><th className="p-2">Recall</th><th className="p-2">F1</th><th className="p-2">Accuracy</th><th className="p-2">Export</th></tr></thead><tbody>{evaluations.map(item=><tr key={item.experiment_id} className="border-t border-white/[.06]"><td className="p-2"><div className="font-medium text-slate-200">{experiments.find(e=>e.id===item.experiment_id)?.name ?? item.experiment_id}</div><div className="text-[9px] text-slate-500">{item.experiment_id}</div></td><td className="p-2 tabular-nums">{item.sample_size}</td>{[item.metrics.precision,item.metrics.recall,item.metrics.f1,item.metrics.accuracy].map((value,index)=><td key={index} className="p-2 tabular-nums">{value===null?'—':(value*100).toFixed(1)+'%'}</td>)}<td className="p-2"><button onClick={()=>exportExperimentBundle(item.experiment_id)} className="rounded-md border border-white/10 px-2 py-1 text-[10px] text-teal-200">JSON bundle</button></td></tr>)}</tbody></table><p className="mt-3 text-[10px] text-amber-200">Compare only runs with compatible datasets, labels and evaluation protocols. These are in-sample descriptive results.</p></div>}
           </section>
           <section className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold">Human-adjudicated evaluation</h3><p className="mt-1 text-xs text-slate-400">Metrics use only claims with a human CONFIRMED or OVERTURNED decision. No labels means no score.</p></div><span className="text-[10px] text-violet-200">In-sample · descriptive</span></div>
             {evaluations.length===0 ? <p className="mt-5 text-xs text-slate-500">No experiment evaluation records available.</p> : evaluations.map(item=><article key={item.experiment_id} className="mt-4 rounded-xl border border-white/[.07] bg-[#0b1828] p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-xs font-semibold">{experiments.find(e=>e.id===item.experiment_id)?.name ?? item.experiment_id}</p><p className="mt-1 text-[10px] text-slate-500">{item.experiment_id} · {item.sample_size} human-labelled claims</p></div><span className={item.status==='MEASURED'?'text-[10px] text-teal-200':'text-[10px] text-amber-200'}>{item.status.replaceAll('_',' ')}</span></div>
