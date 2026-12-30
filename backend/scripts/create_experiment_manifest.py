@@ -99,7 +99,7 @@ def main():
         parser.error(str(error))
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(manifest, indent=2) + "\\n", encoding="utf-8")
+    output.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"manifest": str(output), "dataset_sha256": manifest["dataset"]["sha256"],
                       "prediction_sha256": manifest["predictions"]["sha256"]}, indent=2))
 
