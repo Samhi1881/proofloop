@@ -1,4 +1,6 @@
 import json
+import ipaddress
+import socket
 import math
 import re
 import os
@@ -9,6 +11,8 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from urllib.parse import urlsplit
+import httpx
+from html.parser import HTMLParser
 from . import reliability, advanced_retrieval, evidence_signals
 from .language_analysis import analyze_text
 from .main import connection, chat_completion, require_provider, provider_name, API_KEY, BASE_URL, API_MODE
@@ -53,6 +57,63 @@ class EvidenceCreate(BaseModel):
         if not (valid_host and valid_scheme and no_embedded_credentials):
             raise ValueError("Source URL must be a valid HTTP or HTTPS URL without embedded credentials.")
         return value
+
+class EvidenceUrlCreate(BaseModel):
+    source_url: str = Field(min_length=12, max_length=1000)
+    language: str = Field(default="unknown", max_length=80)
+    licence: str = Field(default="unspecified", max_length=120)
+
+    @field_validator("source_url")
+    @classmethod
+    def validate_source_url(cls, value):
+        value = value.strip()
+        try:
+            parsed = urlsplit(value)
+            valid = parsed.scheme.lower() == "https" and bool(parsed.hostname)
+            no_credentials = parsed.username is None and parsed.password is None
+        except ValueError:
+            raise ValueError("Only valid HTTPS source URLs are accepted.")
+        if not valid or not no_credentials:
+            raise ValueError("Only valid HTTPS source URLs without embedded credentials are accepted.")
+        return value
+
+
+class _EvidenceHTML(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.title_parts = []
+        self.text_parts = []
+        self.meta = {}
+        self._in_title = False
+        self._skip_depth = 0
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "title":
+            self._in_title = True
+        if tag in {"script", "style", "noscript", "svg", "nav", "footer", "header"}:
+            self._skip_depth += 1
+        if tag == "meta":
+            key = (attrs.get("name") or attrs.get("property") or "").casefold()
+            value = attrs.get("content", "").strip()
+            if key and value:
+                self.meta[key] = value
+
+    def handle_endtag(self, tag):
+        if tag == "title":
+            self._in_title = False
+        if tag in {"script", "style", "noscript", "svg", "nav", "footer", "header"} and self._skip_depth:
+            self._skip_depth -= 1
+
+    def handle_data(self, data):
+        value = " ".join(data.split())
+        if not value:
+            return
+        if self._in_title:
+            self.title_parts.append(value)
+        if not self._skip_depth:
+            self.text_parts.append(value)
+
 
 class ReviewCreate(BaseModel):
     decision: str = Field(pattern="^(CONFIRMED|OVERTURNED|UNCLEAR|INSUFFICIENT_EVIDENCE)$")
@@ -153,6 +214,60 @@ def add_evidence(payload: EvidenceCreate):
 def evidence_list():
     with connection() as db: items = reliability.list_evidence(db)
     return {"items": items, "count": len(items)}
+
+@router.post("/evidence/ingest-url", status_code=201)
+async def ingest_evidence_url(payload: EvidenceUrlCreate):
+    """Fetch a public HTTPS page and preserve its exact source URL and metadata."""
+    parsed = urlsplit(payload.source_url)
+    host = parsed.hostname or ""
+    if host.casefold() in {"localhost", "localhost.localdomain"}:
+        raise HTTPException(status_code=422, detail="Local and private-network URLs cannot be ingested.")
+    try:
+        addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+        if not addresses or any(not ipaddress.ip_address(item[4][0]).is_global for item in addresses):
+            raise HTTPException(status_code=422, detail="The source host must resolve only to public IP addresses.")
+    except HTTPException:
+        raise
+    except (OSError, ValueError):
+        raise HTTPException(status_code=422, detail="The source host could not be safely resolved.")
+
+    try:
+        async with httpx.AsyncClient(timeout=15, follow_redirects=False,
+                                     headers={"User-Agent": "ProofLoopEvidenceBot/1.0"}) as client:
+            response = await client.get(payload.source_url)
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="The source website could not be fetched.") from exc
+    if response.is_redirect:
+        raise HTTPException(status_code=422, detail="Redirected URLs are not ingested automatically. Submit the final HTTPS URL directly.")
+    if response.status_code != 200:
+        raise HTTPException(status_code=502, detail=f"Source website returned HTTP {response.status_code}.")
+    content_type = response.headers.get("content-type", "").casefold()
+    if "text/html" not in content_type:
+        raise HTTPException(status_code=415, detail="Only HTML web pages are supported by URL ingestion.")
+    if len(response.content) > 2_000_000:
+        raise HTTPException(status_code=413, detail="The HTML page exceeds the 2 MB ingestion limit.")
+
+    parser = _EvidenceHTML()
+    try:
+        parser.feed(response.text)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail="The source HTML could not be parsed.") from exc
+    text = " ".join(parser.text_parts)
+    title = " ".join(parser.title_parts).strip() or parser.meta.get("og:title") or host
+    publisher = (parser.meta.get("og:site_name") or parser.meta.get("publisher") or host).strip()
+    if len(text) < 100:
+        raise HTTPException(status_code=422, detail="The page did not contain enough extractable text. Use the curated-text ingestion form instead.")
+    with connection() as db:
+        try:
+            source_id, count, duplicate = reliability.add_evidence(
+                db, title[:240], text[:100000], payload.source_url, publisher[:200],
+                payload.language, "website", payload.licence)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        row = db.execute("SELECT * FROM evidence_sources WHERE id=?", (source_id,)).fetchone()
+    return {"source": dict(row), "passage_count": count, "duplicate": duplicate,
+            "extraction": "HTML text extraction", "source_url": payload.source_url}
+
 
 @router.get("/evidence/search")
 def evidence_search(q: str, limit: int = 5, language: str | None = None):
