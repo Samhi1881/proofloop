@@ -772,3 +772,32 @@ def test_quick_check_persists_run_provenance(tmp_path, monkeypatch):
         assert provenance[0]["temperature"] == 0.2
         assert provenance[0]["model"] == "test-model"
 
+def test_failed_model_call_keeps_run_and_provenance(tmp_path, monkeypatch):
+    from fastapi import HTTPException
+
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "failed-run-provenance.db")
+    monkeypatch.setattr(main, "API_KEY", "test-key")
+    monkeypatch.setattr(main, "DEFAULT_MODEL", "test-model")
+    async def failing_completion(messages, model, temperature=0.2, **kwargs):
+        raise HTTPException(status_code=504, detail="Model provider timed out.")
+    monkeypatch.setattr(main, "chat_completion", failing_completion)
+    with TestClient(main.app) as client:
+        experiment = client.post("/api/v1/experiments", json={"name": "Failed run provenance"}).json()
+        with main.connection() as db:
+            db.execute(
+                "INSERT INTO questions (id,experiment_id,question_text,language_profile,challenge_type,difficulty,expected_answer,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                ("Q-FAILED", experiment["id"], "Why does clean water matter?", "English", "factual", "easy", "Safe water reduces disease risk.", "APPROVED", "2026-12-30T00:00:00+00:00")
+            )
+        response = client.post(f"/api/v1/experiments/{experiment['id']}/run", json={})
+        assert response.status_code == 200
+        assert response.json()["failed"] == 1
+        run = response.json()["items"][0]
+        assert run["status"] == "FAILED"
+        assert run["error_code"] == "504"
+        exported = client.get(f"/api/v1/experiments/{experiment['id']}/export")
+        assert exported.status_code == 200
+        assert len(exported.json()["run_provenance"]) == 1
+        provenance = exported.json()["run_provenance"][0]
+        assert provenance["run_id"] == run["id"]
+        assert provenance["prompt_sha256"] == hashlib.sha256(run["prompt"].encode("utf-8")).hexdigest()
+
