@@ -35,6 +35,23 @@ python backend/scripts/create_experiment_manifest.py `
 
 The generator hashes the exact dataset and prediction files and records the supplied non-secret run configuration. It does not run inference, verify provider claims, calculate benchmark scores, or prove that metadata is truthful. Supply only values that match the actual run.
 
+
+## Automatic application provenance
+
+New experiments created through the standard experiment API and the quick-check pipeline now persist a provenance snapshot in SQLite:
+
+- `experiment_provenance`: selected provider/model, API mode, endpoint hostname (never the full URL or credentials), verifier provider/model/configured flag, retrieval-method setting, prompt-version setting, optional software commit and creation timestamp.
+- `run_provenance`: SHA-256 of the exact user prompt, temperature, provider/model, API mode, endpoint hostname, verifier configuration, retrieval-method setting, optional software commit and record timestamp.
+
+The experiment JSON export includes these records. Older runs created before this schema was introduced may have no provenance row; the export preserves that absence rather than fabricating metadata.
+
+Optional environment variables:
+- `PROOFLOOP_PROMPT_VERSION`: label for the active prompt/template version (default: `unspecified`).
+- `PROOFLOOP_RETRIEVAL_METHOD`: label for the configured retrieval method (default: `bm25`).
+- `PROOFLOOP_GIT_COMMIT`: source commit SHA supplied by the deployment/build process (otherwise null).
+
+**Scope limitation:** these values record the application configuration supplied at runtime. They do not hash every system prompt, verifier prompt, evidence corpus or model-provider response, and they do not independently attest that a provider/model label is truthful. The stored prompt hash covers the user prompt text, not hidden system instructions. Do not claim full bit-for-bit reproducibility from these fields alone.
+
 ## Split and leakage policy
 
 1. Freeze the official split before prompt or threshold tuning.
