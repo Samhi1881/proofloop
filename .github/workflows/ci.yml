@@ -2,7 +2,7 @@ name: ProofLoop CI
 
 on:
   push:
-    branches: [main, "work/**", "demo/**"]
+    branches: [main, "work/**", "demo/**", "feature/**"]
   pull_request:
     branches: [main, "work/**", "demo/**"]
 
