@@ -655,3 +655,64 @@ def test_language_analysis_endpoint_reports_scripts_without_guessing_language(tm
         assert payload["possible_code_mixing"] is True
         assert payload["language_identification"] == "NOT_INFERRED"
         assert "Devanagari" in payload["scripts_detected"]
+
+def test_retest_uses_configured_independent_provider_and_persists_outcome(tmp_path, monkeypatch):
+    from app import pipeline_api
+
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "independent-retest-test.db")
+    monkeypatch.setattr(main, "API_KEY", "target-provider-key")
+    monkeypatch.setattr(main, "BASE_URL", "https://target.example/v1")
+    monkeypatch.setattr(main, "API_MODE", "chat_completions")
+    monkeypatch.setenv("PROOFLOOP_VERIFIER_API_KEY", "independent-verifier-key")
+    monkeypatch.setenv("PROOFLOOP_VERIFIER_BASE_URL", "https://verifier.example/v1")
+    monkeypatch.setenv("PROOFLOOP_VERIFIER_MODEL", "nemotron-independent")
+    monkeypatch.setenv("PROOFLOOP_VERIFIER_API_MODE", "chat_completions")
+
+    calls = []
+
+    async def fake_completion(messages, model, temperature=0.2, **kwargs):
+        calls.append({"model": model, **kwargs})
+        return '{"verdict":"SUPPORTED","rationale":"The corrected response is supported by the cited passage."}', {}
+
+    monkeypatch.setattr(pipeline_api, "chat_completion", fake_completion)
+
+    with TestClient(main.app) as client:
+        with main.connection() as db:
+            db.execute("INSERT INTO experiments VALUES (?,?,?,?,?,?,?,?,?)",
+                ("EXP-RETEST", "Independent retest", "English", "sarvam", "sarvam-105b", 1, 1, "COMPLETE", "2026-12-30T00:00:00+00:00"))
+            db.execute("INSERT INTO questions VALUES (?,?,?,?,?,?,?,?,?)",
+                ("Q-RETEST", "EXP-RETEST", "Is the corrected statement supported?", "English", "factual", "easy", "", "APPROVED", "2026-12-30T00:00:00+00:00"))
+            db.execute("INSERT INTO model_runs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("RUN-RETEST", "EXP-RETEST", "Q-RETEST", 1, "sarvam", "sarvam-105b", "prompt", "Original incorrect response.", 1, 1, 1, "SUCCEEDED", None, "2026-12-30T00:00:00+00:00"))
+            db.execute("INSERT INTO evidence_sources (id,title,source_url,publisher,language,source_type,licence,content_sha256,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                ("SRC-RETEST", "Official evidence", "https://example.org/facts", "Example publisher", "English", "official", "test", "retest-hash", "2026-12-30T00:00:00+00:00"))
+            db.execute("INSERT INTO evidence_passages VALUES (?,?,?,?,?,?)",
+                ("PASS-RETEST", "SRC-RETEST", 0, "The official evidence states the corrected factual detail clearly.", 8, "2026-12-30T00:00:00+00:00"))
+            db.execute("INSERT INTO claims (id,run_id,experiment_id,claim_text,language,entities_json,created_at) VALUES (?,?,?,?,?,?,?)",
+                ("CLM-RETEST", "RUN-RETEST", "EXP-RETEST", "The original factual claim was incorrect.", "English", "[]", "2026-12-30T00:00:00+00:00"))
+            db.execute("INSERT INTO verifications VALUES (?,?,?,?,?,?,?,?,?)",
+                ("VER-RETEST", "CLM-RETEST", "CONTRADICTED", "Original verifier rationale", 0.9, '["PASS-RETEST"]', "nemotron-independent", "CONFIRMED", "2026-12-30T00:00:00+00:00"))
+            db.execute("INSERT INTO failure_cards (id,experiment_id,run_id,claim_id,verification_id,review_id,status,created_at) VALUES (?,?,?,?,?,?,?,?)",
+                ("FC-RETEST", "EXP-RETEST", "RUN-RETEST", "CLM-RETEST", "VER-RETEST", "REV-RETEST", "CORRECTION_DRAFTED", "2026-12-30T00:00:00+00:00"))
+            db.execute("INSERT INTO corrections (id,run_id,experiment_id,original_response,corrected_response,evidence_ids_json,status,created_at) VALUES (?,?,?,?,?,?,?,?)",
+                ("COR-RETEST", "RUN-RETEST", "EXP-RETEST", "Original incorrect response.", "Corrected response backed by official evidence.", '["PASS-RETEST"]', "DRAFT", "2026-12-30T00:00:00+00:00"))
+            db.execute("UPDATE failure_cards SET correction_id='COR-RETEST' WHERE id='FC-RETEST'")
+
+        response = client.post("/api/v1/corrections/COR-RETEST/retest", json={})
+        assert response.status_code == 201, response.text
+        payload = response.json()
+        assert payload["verdict"] == "SUPPORTED"
+        assert payload["model"] == "nemotron-independent"
+        assert len(calls) == 1
+        assert calls[0]["api_key"] == "independent-verifier-key"
+        assert calls[0]["base_url"] == "https://verifier.example/v1"
+        assert calls[0]["api_mode"] == "chat_completions"
+
+        with main.connection() as db:
+            retest = db.execute("SELECT * FROM retests WHERE id=?", (payload["retest_id"],)).fetchone()
+            correction = db.execute("SELECT status FROM corrections WHERE id='COR-RETEST'").fetchone()
+            failure = db.execute("SELECT status FROM failure_cards WHERE id='FC-RETEST'").fetchone()
+        assert retest["verdict"] == "SUPPORTED"
+        assert retest["model"] == "nemotron-independent"
+        assert correction["status"] == "RETESTED"
+        assert failure["status"] == "RESOLVED_ON_RETEST"
