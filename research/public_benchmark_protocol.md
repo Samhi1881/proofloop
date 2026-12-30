@@ -11,7 +11,7 @@ This protocol evaluates ProofLoop against original public datasets. The reposito
 | HaluEval | https://github.com/RUCAIBox/HaluEval | Paired correct/hallucinated answer recognition |
 | FEVEROUS (extension) | https://fever.ai/dataset/feverous.html | Text plus table-cell evidence reasoning; separate adapter required |
 
-FEVER has SUPPORTS, REFUTES and NOT ENOUGH INFO labels. Its evidence annotations are sets: a prediction receives evidence credit only when it recovers at least one complete gold evidence set. RAGTruth supplies response-level records and human-labelled character offsets for hallucinated spans. HaluEval task-specific QA, dialogue and summarization files provide a reference answer and a generated hallucinated counterpart.
+FEVER has SUPPORTS, REFUTES and NOT ENOUGH INFO labels. Its evidence annotations are sets of `(Wikipedia page title, sentence ID)` pairs (the first two tuple fields are annotation bookkeeping and are not scored). A prediction receives evidence credit only when it recovers at least one complete gold evidence set. For NEI, there is no required evidence set; the verdict must be correct. RAGTruth supplies response-level records and human-labelled character offsets for hallucinated spans. HaluEval task-specific QA, dialogue and summarization files provide a reference answer and a generated hallucinated counterpart.
 
 ## Data handling
 
@@ -28,9 +28,11 @@ From the repository root (PowerShell):
 
 ~~~powershell
 python backend/scripts/download_public_benchmarks.py --datasets all
+# Optional: include the large FEVER Wikipedia dump for evidence retrieval
+python backend/scripts/download_public_benchmarks.py --datasets fever --include-fever-wiki
 ~~~
 
-The downloader stores files locally under backend/data/public_benchmarks/ and writes download_manifest.json with source URLs, byte counts and SHA-256 hashes. The raw files are ignored by Git. To fetch only one dataset, replace all with fever, ragtruth or halueval.
+The downloader stores files locally under backend/data/public_benchmarks/ and writes download_manifest.json with source URLs, byte counts and SHA-256 hashes. The default command skips the large FEVER Wikipedia ZIP; opt in with `--include-fever-wiki`. The raw files are ignored by Git. To fetch only one dataset, replace all with fever, ragtruth or halueval.
 
 The current acquisition set is deliberately a manageable pilot:
 - FEVER paper_dev.jsonl: labelled development set for pipeline bring-up and development comparisons. Do not call it the hidden official test set.
@@ -45,7 +47,7 @@ The scorer is backend/scripts/evaluate_public_benchmarks.py. It is model-agnosti
 
 ### FEVER
 
-Gold input: official labelled FEVER JSONL. The downloader obtains `paper_dev.jsonl`, which is a development split, not the hidden test set. Prediction JSONL:
+Gold input: official labelled FEVER JSONL. The downloader obtains `shared_task_dev.jsonl` in the example below (or substitute `paper_dev.jsonl` for paper-protocol reproduction), which is a development split, not the hidden test set. Prediction JSONL:
 
 ~~~json
 {"id": 123, "predicted_label": "SUPPORTS", "predicted_evidence": [["Page_Title", 4]]}
