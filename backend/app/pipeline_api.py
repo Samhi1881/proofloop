@@ -70,11 +70,12 @@ class EvidenceUrlCreate(BaseModel):
         try:
             parsed = urlsplit(value)
             valid = parsed.scheme.lower() == "https" and bool(parsed.hostname)
+            valid_port = parsed.port in (None, 443)
             no_credentials = parsed.username is None and parsed.password is None
         except ValueError:
             raise ValueError("Only valid HTTPS source URLs are accepted.")
-        if not valid or not no_credentials:
-            raise ValueError("Only valid HTTPS source URLs without embedded credentials are accepted.")
+        if not valid or not valid_port or not no_credentials:
+            raise ValueError("Only HTTPS source URLs on the standard port without embedded credentials are accepted.")
         return value
 
 
@@ -85,14 +86,14 @@ class _EvidenceHTML(HTMLParser):
         self.text_parts = []
         self.meta = {}
         self._in_title = False
-        self._skip_depth = 0
+        self._skip_tags = []
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         if tag == "title":
             self._in_title = True
         if tag in {"script", "style", "noscript", "svg", "nav", "footer", "header"}:
-            self._skip_depth += 1
+            self._skip_tags.append(tag)
         if tag == "meta":
             key = (attrs.get("name") or attrs.get("property") or "").casefold()
             value = attrs.get("content", "").strip()
@@ -102,8 +103,11 @@ class _EvidenceHTML(HTMLParser):
     def handle_endtag(self, tag):
         if tag == "title":
             self._in_title = False
-        if tag in {"script", "style", "noscript", "svg", "nav", "footer", "header"} and self._skip_depth:
-            self._skip_depth -= 1
+        # Remove the matching ignored element and any malformed descendants
+        # so nested navigation/footer markup cannot expose hidden page text.
+        if tag in self._skip_tags:
+            matching_index = len(self._skip_tags) - 1 - self._skip_tags[::-1].index(tag)
+            del self._skip_tags[matching_index:]
 
     def handle_data(self, data):
         value = " ".join(data.split())
@@ -111,7 +115,7 @@ class _EvidenceHTML(HTMLParser):
             return
         if self._in_title:
             self.title_parts.append(value)
-        if not self._skip_depth:
+        if not self._skip_tags:
             self.text_parts.append(value)
 
 
