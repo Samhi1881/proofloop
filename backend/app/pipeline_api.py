@@ -344,8 +344,8 @@ async def verify_run(run_id: str):
                 (now(),attempt_id))
         raise
     with connection() as db:
-        db.execute("""UPDATE verification_attempts SET status='SUCCEEDED',claim_count=?,finished_at=?
-            WHERE id=?""",(result.get("claim_count",0),now(),attempt_id))
+        db.execute("""UPDATE verification_attempts SET status=?,claim_count=?,finished_at=?
+            WHERE id=?""",(result.get("status","COMPLETED_WITHOUT_VERDICT"),result.get("claim_count",0),now(),attempt_id))
     result["verification_attempt_id"] = attempt_id
     return result
 
@@ -402,6 +402,8 @@ async def _verify_run_impl(run_id: str):
         if len(unique_claims)>=8:
             break
     results=[]
+    verifier_call_count=0
+    evidence_backed_claim_count=0
     nli_result={"enabled": all(os.getenv(key, "").strip() for key in ("PROOFLOOP_NLI_BASE_URL", "PROOFLOOP_NLI_API_KEY", "PROOFLOOP_NLI_MODEL")), "items": [], "warning": None}
     for entry in unique_claims:
         claim_text=entry["claim_text"]
@@ -417,6 +419,8 @@ async def _verify_run_impl(run_id: str):
             retrieval_result=await advanced_retrieval.retrieve_hybrid(db,claim_text,5,str(entry.get("language","unknown"))[:80])
             evidence=retrieval_result["items"]
         if evidence:
+            evidence_backed_claim_count += 1
+            verifier_call_count += 1
             nli_result = await evidence_signals.score_evidence_pairs(claim_text, evidence)
             nli_by_id = {item["passage_id"]: item for item in nli_result["items"]}
             for passage in evidence:
@@ -463,7 +467,12 @@ async def _verify_run_impl(run_id: str):
             "response_start":entry.get("response_start"),"response_end":entry.get("response_end"),
             "verification_id":verification_id,"verdict":verdict,"confidence":confidence,
             "rationale":rationale,"evidence":cited_evidence})
-    return {"run_id":run_id,"claims":results,"claim_count":len(results),"status":"PENDING_HUMAN_REVIEW","model":model,
+    outcome_status = ("NO_CLAIMS" if not results else
+        ("NO_EVIDENCE" if verifier_call_count == 0 else "PENDING_HUMAN_REVIEW"))
+    return {"run_id":run_id,"claims":results,"claim_count":len(results),"status":outcome_status,"model":model,
+        "verifier_invoked":verifier_call_count > 0,
+        "verifier_call_count":verifier_call_count,
+        "evidence_backed_claim_count":evidence_backed_claim_count,
         "verifier_independence":"SEPARATE_PROVIDER" if independent else ("SAME_MODEL_AS_TARGET" if model == run["model"] else "SAME_PROVIDER_DIFFERENT_MODEL"),
         "retriever":retrieval_result["retriever"] if unique_claims else "BM25 + character trigrams","retrieval_dense_enabled":retrieval_result["dense_enabled"] if unique_claims else False,"retrieval_warnings":retrieval_result["warnings"] if unique_claims else [],"reranker":retrieval_result["reranker"] if unique_claims else "not_configured",
         "nli_enabled": nli_result["enabled"], "nli_warning": nli_result["warning"]}
