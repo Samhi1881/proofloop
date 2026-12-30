@@ -70,3 +70,26 @@ def test_halueval_scores_paired_answers(tmp_path):
     result = benchmark.score_halueval(gold, predictions, "qa")
     assert result["metrics"]["accuracy"] == 1
     assert result["scored_decisions"] == 2
+
+
+def test_ragtruth_uses_requested_official_split(tmp_path):
+    gold = tmp_path / "ragtruth.jsonl"
+    predictions = tmp_path / "predictions.jsonl"
+    write_jsonl(gold, [
+        {"id": "train-1", "split": "train", "labels": []},
+        {"id": "test-1", "split": "test", "labels": [{"start": 0, "end": 2}]},
+    ])
+    write_jsonl(predictions, [
+        {"id": "train-1", "predicted_spans": []},
+        {"id": "test-1", "predicted_spans": [{"start": 0, "end": 2}]},
+    ])
+    result = benchmark.score_ragtruth(gold, predictions, "test")
+    assert result["gold_rows"] == 1
+    assert result["scored_rows"] == 1
+    assert result["span_metrics"]["character_f1"] == 1
+
+
+def test_metric_rejects_mismatched_arrays():
+    import pytest
+    with pytest.raises(ValueError, match="identical lengths"):
+        benchmark.classification_metrics(["YES"], [], ["YES", "NO"])
