@@ -802,3 +802,40 @@ def test_failed_model_call_keeps_run_and_provenance(tmp_path, monkeypatch):
         assert provenance["run_id"] == run["id"]
         assert provenance["prompt_sha256"] == hashlib.sha256(run["prompt"].encode("utf-8")).hexdigest()
 
+def test_verifier_failure_is_persisted_separately_from_model_run(tmp_path, monkeypatch):
+    from fastapi import HTTPException
+    from app import pipeline_api
+
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "verification-attempt.db")
+    monkeypatch.setattr(main, "API_KEY", "test-key")
+    monkeypatch.setattr(main, "DEFAULT_MODEL", "target-model")
+    monkeypatch.setenv("PROOFLOOP_VERIFIER_API_KEY", "verifier-secret")
+    monkeypatch.setenv("PROOFLOOP_VERIFIER_BASE_URL", "https://verifier.example/v1")
+    monkeypatch.setenv("PROOFLOOP_VERIFIER_MODEL", "verifier-model")
+    async def failing_verifier(messages, model, temperature=0.0, **kwargs):
+        raise HTTPException(status_code=502, detail="Verifier provider unavailable.")
+    monkeypatch.setattr(pipeline_api, "chat_completion", failing_verifier)
+    with TestClient(main.app) as client:
+        experiment = client.post("/api/v1/experiments", json={"name": "Verifier failure", "repetitions": 1}).json()
+        with main.connection() as db:
+            db.execute(
+                "INSERT INTO questions (id,experiment_id,question_text,language_profile,challenge_type,difficulty,expected_answer,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                ("Q-VERIFY", experiment["id"], "Why is clean water important?", "English", "factual", "easy", "It supports public health.", "APPROVED", "2026-12-30T00:00:00+00:00")
+            )
+            db.execute(
+                "INSERT INTO model_runs (id,experiment_id,question_id,repetition,provider,model,prompt,response,latency_ms,prompt_tokens,completion_tokens,status,error_code,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("RUN-VERIFY", experiment["id"], "Q-VERIFY", 1, "target", "target-model", "Why is clean water important?", "Clean water supports public health.", 10, 10, 10, "SUCCEEDED", None, "2026-12-30T00:00:00+00:00")
+            )
+        response = client.post("/api/v1/model-runs/RUN-VERIFY/verify")
+        assert response.status_code == 502
+        exported = client.get(f"/api/v1/experiments/{experiment['id']}/export")
+        assert exported.status_code == 200
+        assert exported.json()["runs"][0]["status"] == "SUCCEEDED"
+        attempts = exported.json()["verification_attempts"]
+        assert len(attempts) == 1
+        assert attempts[0]["status"] == "FAILED"
+        assert attempts[0]["verifier_model"] == "verifier-model"
+        assert attempts[0]["independent"] == 1
+        assert attempts[0]["error_code"] == "502"
+        assert "verifier-secret" not in exported.text
+
