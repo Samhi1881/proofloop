@@ -655,3 +655,282 @@ def test_language_analysis_endpoint_reports_scripts_without_guessing_language(tm
         assert payload["possible_code_mixing"] is True
         assert payload["language_identification"] == "NOT_INFERRED"
         assert "Devanagari" in payload["scripts_detected"]
+
+def test_retest_uses_configured_independent_provider_and_persists_outcome(tmp_path, monkeypatch):
+    from app import pipeline_api
+
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "independent-retest-test.db")
+    monkeypatch.setattr(main, "API_KEY", "target-provider-key")
+    monkeypatch.setattr(main, "BASE_URL", "https://target.example/v1")
+    monkeypatch.setattr(main, "API_MODE", "chat_completions")
+    monkeypatch.setenv("PROOFLOOP_VERIFIER_API_KEY", "independent-verifier-key")
+    monkeypatch.setenv("PROOFLOOP_VERIFIER_BASE_URL", "https://verifier.example/v1")
+    monkeypatch.setenv("PROOFLOOP_VERIFIER_MODEL", "nemotron-independent")
+    monkeypatch.setenv("PROOFLOOP_VERIFIER_API_MODE", "chat_completions")
+
+    calls = []
+
+    async def fake_completion(messages, model, temperature=0.2, **kwargs):
+        calls.append({"model": model, **kwargs})
+        return '{"verdict":"SUPPORTED","rationale":"The corrected response is supported by the cited passage."}', {}
+
+    monkeypatch.setattr(pipeline_api, "chat_completion", fake_completion)
+
+    with TestClient(main.app) as client:
+        with main.connection() as db:
+            db.execute("INSERT INTO experiments VALUES (?,?,?,?,?,?,?,?,?)",
+                ("EXP-RETEST", "Independent retest", "English", "sarvam", "sarvam-105b", 1, 1, "COMPLETE", "2026-12-30T00:00:00+00:00"))
+            db.execute("INSERT INTO questions VALUES (?,?,?,?,?,?,?,?,?)",
+                ("Q-RETEST", "EXP-RETEST", "Is the corrected statement supported?", "English", "factual", "easy", "", "APPROVED", "2026-12-30T00:00:00+00:00"))
+            db.execute("INSERT INTO model_runs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("RUN-RETEST", "EXP-RETEST", "Q-RETEST", 1, "sarvam", "sarvam-105b", "prompt", "Original incorrect response.", 1, 1, 1, "SUCCEEDED", None, "2026-12-30T00:00:00+00:00"))
+            db.execute("INSERT INTO evidence_sources (id,title,source_url,publisher,language,source_type,licence,content_sha256,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                ("SRC-RETEST", "Official evidence", "https://example.org/facts", "Example publisher", "English", "official", "test", "retest-hash", "2026-12-30T00:00:00+00:00"))
+            db.execute("INSERT INTO evidence_passages VALUES (?,?,?,?,?,?)",
+                ("PASS-RETEST", "SRC-RETEST", 0, "The official evidence states the corrected factual detail clearly.", 8, "2026-12-30T00:00:00+00:00"))
+            db.execute("INSERT INTO claims (id,run_id,experiment_id,claim_text,language,entities_json,created_at) VALUES (?,?,?,?,?,?,?)",
+                ("CLM-RETEST", "RUN-RETEST", "EXP-RETEST", "The original factual claim was incorrect.", "English", "[]", "2026-12-30T00:00:00+00:00"))
+            db.execute("INSERT INTO verifications VALUES (?,?,?,?,?,?,?,?,?)",
+                ("VER-RETEST", "CLM-RETEST", "CONTRADICTED", "Original verifier rationale", 0.9, '["PASS-RETEST"]', "nemotron-independent", "CONFIRMED", "2026-12-30T00:00:00+00:00"))
+            db.execute("INSERT INTO failure_cards (id,experiment_id,run_id,claim_id,verification_id,review_id,status,created_at) VALUES (?,?,?,?,?,?,?,?)",
+                ("FC-RETEST", "EXP-RETEST", "RUN-RETEST", "CLM-RETEST", "VER-RETEST", "REV-RETEST", "CORRECTION_DRAFTED", "2026-12-30T00:00:00+00:00"))
+            db.execute("INSERT INTO corrections (id,run_id,experiment_id,original_response,corrected_response,evidence_ids_json,status,created_at) VALUES (?,?,?,?,?,?,?,?)",
+                ("COR-RETEST", "RUN-RETEST", "EXP-RETEST", "Original incorrect response.", "Corrected response backed by official evidence.", '["PASS-RETEST"]', "DRAFT", "2026-12-30T00:00:00+00:00"))
+            db.execute("UPDATE failure_cards SET correction_id='COR-RETEST' WHERE id='FC-RETEST'")
+
+        response = client.post("/api/v1/corrections/COR-RETEST/retest", json={})
+        assert response.status_code == 201, response.text
+        payload = response.json()
+        assert payload["verdict"] == "SUPPORTED"
+        assert payload["model"] == "nemotron-independent"
+        assert len(calls) == 1
+        assert calls[0]["api_key"] == "independent-verifier-key"
+        assert calls[0]["base_url"] == "https://verifier.example/v1"
+        assert calls[0]["api_mode"] == "chat_completions"
+
+        with main.connection() as db:
+            retest = db.execute("SELECT * FROM retests WHERE id=?", (payload["retest_id"],)).fetchone()
+            correction = db.execute("SELECT status FROM corrections WHERE id='COR-RETEST'").fetchone()
+            failure = db.execute("SELECT status FROM failure_cards WHERE id='FC-RETEST'").fetchone()
+        assert retest["verdict"] == "SUPPORTED"
+        assert retest["model"] == "nemotron-independent"
+        assert correction["status"] == "RETESTED"
+        assert failure["status"] == "RESOLVED_ON_RETEST"
+
+def test_experiment_provenance_is_persisted_and_exported(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "provenance-test.db")
+    monkeypatch.setenv("PROOFLOOP_PROMPT_VERSION", "test-prompt-v7")
+    monkeypatch.setenv("PROOFLOOP_RETRIEVAL_METHOD", "hybrid")
+    monkeypatch.setenv("PROOFLOOP_GIT_COMMIT", "abc123")
+    monkeypatch.setenv("PROOFLOOP_VERIFIER_MODEL", "independent-verifier")
+    monkeypatch.setenv("PROOFLOOP_VERIFIER_API_KEY", "test-verifier-secret")
+    monkeypatch.setenv("PROOFLOOP_VERIFIER_BASE_URL", "https://verifier.example/v1")
+    with TestClient(main.app) as client:
+        created = client.post("/api/v1/experiments", json={"name": "Provenance test"})
+        assert created.status_code == 201
+        experiment_id = created.json()["id"]
+        exported = client.get(f"/api/v1/experiments/{experiment_id}/export")
+        assert exported.status_code == 200
+        provenance = exported.json()["experiment_provenance"]
+        assert provenance["prompt_version"] == "test-prompt-v7"
+        assert provenance["retrieval_method"] == "hybrid"
+        assert provenance["software_commit"] == "abc123"
+        assert provenance["verifier_model"] == "independent-verifier"
+        assert provenance["verifier_configured"] == 1
+        assert "test-verifier-secret" not in exported.text
+        assert exported.json()["run_provenance"] == []
+
+
+def test_quick_check_persists_run_provenance(tmp_path, monkeypatch):
+    from app import pipeline_api
+    import hashlib
+
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "quick-provenance-test.db")
+    monkeypatch.setattr(main, "API_KEY", "test-key")
+    monkeypatch.setattr(main, "DEFAULT_MODEL", "test-model")
+    monkeypatch.setenv("PROOFLOOP_PROMPT_VERSION", "quick-v2")
+    monkeypatch.setenv("PROOFLOOP_RETRIEVAL_METHOD", "bm25")
+    async def fake_completion(messages, model, temperature=0.2, **kwargs):
+        return "A concise test answer.", {}
+    async def fake_verify(run_id):
+        return {"claims": [], "claim_count": 0, "status": "PENDING_HUMAN_REVIEW",
+                "model": "independent-verifier", "verifier_independence": "SEPARATE_PROVIDER",
+                "retriever": "BM25"}
+    monkeypatch.setattr(pipeline_api, "chat_completion", fake_completion)
+    monkeypatch.setattr(pipeline_api, "verify_run", fake_verify)
+    question = "Explain why clean water matters."
+    with TestClient(main.app) as client:
+        response = client.post("/api/v1/checks", json={"question": question})
+        assert response.status_code == 201
+        run_id = response.json()["run_id"]
+        exported = client.get(f"/api/v1/experiments/{response.json()['experiment_id']}/export")
+        assert exported.status_code == 200
+        provenance = exported.json()["run_provenance"]
+        assert len(provenance) == 1
+        assert provenance[0]["run_id"] == run_id
+        assert provenance[0]["prompt_sha256"] == hashlib.sha256(question.encode("utf-8")).hexdigest()
+        assert provenance[0]["temperature"] == 0.2
+        assert provenance[0]["model"] == "test-model"
+
+def test_failed_model_call_keeps_run_and_provenance(tmp_path, monkeypatch):
+    import hashlib
+    from fastapi import HTTPException
+
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "failed-run-provenance.db")
+    monkeypatch.setattr(main, "API_KEY", "test-key")
+    monkeypatch.setattr(main, "DEFAULT_MODEL", "test-model")
+    async def failing_completion(messages, model, temperature=0.2, **kwargs):
+        raise HTTPException(status_code=504, detail="Model provider timed out.")
+    monkeypatch.setattr(main, "chat_completion", failing_completion)
+    with TestClient(main.app) as client:
+        experiment = client.post("/api/v1/experiments", json={"name": "Failed run provenance", "repetitions": 1}).json()
+        with main.connection() as db:
+            db.execute(
+                "INSERT INTO questions (id,experiment_id,question_text,language_profile,challenge_type,difficulty,expected_answer,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                ("Q-FAILED", experiment["id"], "Why does clean water matter?", "English", "factual", "easy", "Safe water reduces disease risk.", "APPROVED", "2026-12-30T00:00:00+00:00")
+            )
+        response = client.post(f"/api/v1/experiments/{experiment['id']}/run", json={})
+        assert response.status_code == 200
+        assert response.json()["failed"] == 1
+        run = response.json()["items"][0]
+        assert run["status"] == "FAILED"
+        assert run["error_code"] == "504"
+        exported = client.get(f"/api/v1/experiments/{experiment['id']}/export")
+        assert exported.status_code == 200
+        assert len(exported.json()["run_provenance"]) == 1
+        provenance = exported.json()["run_provenance"][0]
+        assert provenance["run_id"] == run["id"]
+        assert provenance["prompt_sha256"] == hashlib.sha256(run["prompt"].encode("utf-8")).hexdigest()
+
+def test_verifier_failure_is_persisted_separately_from_model_run(tmp_path, monkeypatch):
+    from fastapi import HTTPException
+    from app import pipeline_api
+
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "verification-attempt.db")
+    monkeypatch.setattr(main, "API_KEY", "test-key")
+    monkeypatch.setattr(main, "DEFAULT_MODEL", "target-model")
+    monkeypatch.setenv("PROOFLOOP_VERIFIER_API_KEY", "verifier-secret")
+    monkeypatch.setenv("PROOFLOOP_VERIFIER_BASE_URL", "https://verifier.example/v1")
+    monkeypatch.setenv("PROOFLOOP_VERIFIER_MODEL", "verifier-model")
+    calls = []
+
+    async def fail_only_independent_verifier(messages, model, temperature=0.0, **kwargs):
+        calls.append({"model": model, "kwargs": kwargs})
+        if len(calls) == 1:
+            return ('{"claims":[{"claim_text":"Clean water supports public health.",'
+                    '"source_quote":"Clean water supports public health.",'
+                    '"language":"English","entities":["clean water"],"confidence":0.9}]}'), {}
+        raise HTTPException(status_code=502, detail="Verifier provider unavailable.")
+
+    monkeypatch.setattr(pipeline_api, "chat_completion", fail_only_independent_verifier)
+    with TestClient(main.app) as client:
+        experiment = client.post("/api/v1/experiments", json={"name": "Verifier failure", "repetitions": 1}).json()
+        with main.connection() as db:
+            db.execute(
+                "INSERT INTO questions (id,experiment_id,question_text,language_profile,challenge_type,difficulty,expected_answer,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                ("Q-VERIFY", experiment["id"], "Why is clean water important?", "English", "factual", "easy", "It supports public health.", "APPROVED", "2026-12-30T00:00:00+00:00")
+            )
+            db.execute(
+                "INSERT INTO model_runs (id,experiment_id,question_id,repetition,provider,model,prompt,response,latency_ms,prompt_tokens,completion_tokens,status,error_code,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("RUN-VERIFY", experiment["id"], "Q-VERIFY", 1, "target", "target-model", "Why is clean water important?", "Clean water supports public health.", 10, 10, 10, "SUCCEEDED", None, "2026-12-30T00:00:00+00:00")
+            )
+        evidence = client.post("/api/v1/evidence", json={
+            "title": "Public health evidence",
+            "publisher": "Test institution",
+            "source_url": "https://example.org/clean-water",
+            "language": "English",
+            "text": "Clean water supports public health. Safe drinking water helps prevent disease and protects communities."
+        })
+        assert evidence.status_code == 201
+        response = client.post("/api/v1/model-runs/RUN-VERIFY/verify")
+        assert response.status_code == 502
+        assert len(calls) == 2
+        assert calls[0]["model"] == "target-model"
+        assert calls[1]["model"] == "verifier-model"
+        assert calls[1]["kwargs"]["api_key"] == "verifier-secret"
+        assert calls[1]["kwargs"]["base_url"] == "https://verifier.example/v1"
+        exported = client.get(f"/api/v1/experiments/{experiment['id']}/export")
+        assert exported.status_code == 200
+        assert exported.json()["runs"][0]["status"] == "SUCCEEDED"
+        attempts = exported.json()["verification_attempts"]
+        assert len(attempts) == 1
+        assert attempts[0]["status"] == "FAILED"
+        assert attempts[0]["verifier_model"] == "verifier-model"
+        assert attempts[0]["independent"] == 1
+        assert attempts[0]["error_code"] == "502"
+        assert "verifier-secret" not in exported.text
+
+
+
+def test_verification_with_no_claims_is_not_reported_as_human_review_ready(tmp_path, monkeypatch):
+    from app import pipeline_api
+
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "no-claims-verification.db")
+    monkeypatch.setattr(main, "API_KEY", "test-key")
+    monkeypatch.setattr(main, "DEFAULT_MODEL", "target-model")
+    monkeypatch.delenv("PROOFLOOP_VERIFIER_API_KEY", raising=False)
+    monkeypatch.delenv("PROOFLOOP_VERIFIER_BASE_URL", raising=False)
+    monkeypatch.delenv("PROOFLOOP_VERIFIER_MODEL", raising=False)
+
+    async def no_claims(messages, model, temperature=0.2, **kwargs):
+        return '{"claims":[]}', {}
+
+    monkeypatch.setattr(pipeline_api, "chat_completion", no_claims)
+    with TestClient(main.app) as client:
+        experiment = client.post("/api/v1/experiments", json={"name": "No claims outcome"}).json()
+        with main.connection() as db:
+            db.execute(
+                "INSERT INTO questions (id,experiment_id,question_text,language_profile,challenge_type,difficulty,expected_answer,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                ("Q-NOCLAIMS", experiment["id"], "What is being claimed here?", "English", "factual", "easy", "", "APPROVED", "2026-12-30T00:00:00Z")
+            )
+            db.execute(
+                "INSERT INTO model_runs (id,experiment_id,question_id,repetition,provider,model,prompt,response,latency_ms,prompt_tokens,completion_tokens,status,error_code,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("RUN-NOCLAIMS", experiment["id"], "Q-NOCLAIMS", 1, "mock", "target-model", "question", "A response with no checkable factual claims.", 1, 1, 1, "SUCCEEDED", None, "2026-12-30T00:00:00Z")
+            )
+        response = client.post("/api/v1/model-runs/RUN-NOCLAIMS/verify")
+        assert response.status_code == 201
+        payload = response.json()
+        assert payload["status"] == "NO_CLAIMS"
+        assert payload["verifier_invoked"] is False
+        assert payload["verifier_call_count"] == 0
+        exported = client.get(f"/api/v1/experiments/{experiment['id']}/export").json()
+        attempt = exported["verification_attempts"][0]
+        assert attempt["status"] == "NO_CLAIMS"
+        assert attempt["claim_count"] == 0
+
+
+def test_verification_without_matching_evidence_is_not_reported_as_verified(tmp_path, monkeypatch):
+    from app import pipeline_api
+
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "no-evidence-verification.db")
+    monkeypatch.setattr(main, "API_KEY", "test-key")
+    monkeypatch.setattr(main, "DEFAULT_MODEL", "target-model")
+    monkeypatch.delenv("PROOFLOOP_VERIFIER_API_KEY", raising=False)
+    monkeypatch.delenv("PROOFLOOP_VERIFIER_BASE_URL", raising=False)
+    monkeypatch.delenv("PROOFLOOP_VERIFIER_MODEL", raising=False)
+
+    async def one_claim(messages, model, temperature=0.2, **kwargs):
+        return '{"claims":[{"claim_text":"The Moon is made of green cheese.","language":"English"}]}', {}
+
+    monkeypatch.setattr(pipeline_api, "chat_completion", one_claim)
+    with TestClient(main.app) as client:
+        experiment = client.post("/api/v1/experiments", json={"name": "No evidence outcome"}).json()
+        with main.connection() as db:
+            db.execute(
+                "INSERT INTO questions (id,experiment_id,question_text,language_profile,challenge_type,difficulty,expected_answer,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                ("Q-NOEVIDENCE", experiment["id"], "What is the Moon made of?", "English", "factual", "easy", "", "APPROVED", "2026-12-30T00:00:00Z")
+            )
+            db.execute(
+                "INSERT INTO model_runs (id,experiment_id,question_id,repetition,provider,model,prompt,response,latency_ms,prompt_tokens,completion_tokens,status,error_code,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("RUN-NOEVIDENCE", experiment["id"], "Q-NOEVIDENCE", 1, "mock", "target-model", "question", "The Moon is made of green cheese.", 1, 1, 1, "SUCCEEDED", None, "2026-12-30T00:00:00Z")
+            )
+        response = client.post("/api/v1/model-runs/RUN-NOEVIDENCE/verify")
+        assert response.status_code == 201
+        payload = response.json()
+        assert payload["status"] == "NO_EVIDENCE"
+        assert payload["verifier_invoked"] is False
+        assert payload["verifier_call_count"] == 0
+        assert payload["claim_count"] == 1
+        assert payload["claims"][0]["verdict"] == "INSUFFICIENT_EVIDENCE"
+        exported = client.get(f"/api/v1/experiments/{experiment['id']}/export").json()
+        assert exported["verification_attempts"][0]["status"] == "NO_EVIDENCE"

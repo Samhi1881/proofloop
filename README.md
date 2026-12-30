@@ -13,7 +13,8 @@ ProofLoop is an open-source research prototype for stress-testing generative AI 
 - OpenAI-compatible target-model adapter, configured for Sarvam-105B through the documented V2 Chat Completions endpoint or for OpenAI through the Responses API.
 - Adversarial question generation and human question approval.
 - Repeated target-model response capture with latency and token metadata.
-- User-curated evidence text ingestion and passage splitting.
+- User-curated evidence text ingestion, passage splitting and provenance metadata.
+- Opt-in single-page HTTPS HTML ingestion through `POST /api/v1/evidence/ingest-url`; this is not a crawler and does not support PDF ingestion.
 - BM25 lexical retrieval with character-trigram contribution.
 - Optional OpenAI-compatible dense embeddings with reciprocal-rank fusion (RRF), plus optional Cohere-compatible cross-encoder reranking; both fall back safely when unavailable.
 - LLM-assisted atomic claim extraction and evidence-conditioned four-way verdicts.
@@ -25,7 +26,8 @@ ProofLoop is an open-source research prototype for stress-testing generative AI 
 
 ## Current limitations — read before using
 
-- Evidence must currently be pasted/imported as text by the user. The API stores URL metadata but does not crawl arbitrary web pages.
+- Evidence can be pasted as text or imported from a single public HTTPS HTML page using the URL-ingestion endpoint. It is not a general web crawler, does not follow redirects, and does not support PDFs. Only ingest material you are authorised to use; retain its source URL and licence metadata.
+- URL ingestion applies hostname/IP checks and response-size/content-type limits, but outbound-fetch protections are not a substitute for a hardened egress proxy or a complete DNS-rebinding-resistant deployment. Keep the API local and do not expose URL ingestion to untrusted users.
 - BM25 is the default retrieval path. Dense retrieval, RRF fusion and cross-encoder reranking are optional provider-backed paths; they require configuration and held-out evaluation before any quality claim.
 - The optional NLI-style signal is a chat-model auxiliary assessment, not a dedicated or benchmark-validated NLI model. The primary verifier remains an LLM-assisted evidence-conditioned assessment. A separate verifier model can be configured.
 - The backend exposes a 23-entry language capability registry and native-script / Romanized / code-mixed experiment tracks. These are configuration profiles, not proof of language quality: every entry remains NOT_TESTED until supported by human-reviewed evaluation. Automatic language identification, token-level code-switch detection and transliteration-aware retrieval are not implemented.
@@ -88,6 +90,8 @@ Detailed instructions: [docs/setup.md](docs/setup.md). Presenter walkthrough: [d
 - [Baseline registry](research/baseline_registry.yaml)
 - [Ablation plan](research/ablation_study.md)
 - [Indic language analysis](research/indic_language_analysis.md)
+- [Public benchmark protocol and scoring harness](research/public_benchmark_protocol.md)
+- [Official dataset downloader](backend/scripts/download_public_benchmarks.py)
 - [Benchmark results and NOT RUN register](research/benchmark_results.md)
 - [Security and privacy posture](docs/security.md)
 - [Submission framework](docs/submission-framework.md)

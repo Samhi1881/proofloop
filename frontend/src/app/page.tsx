@@ -1,6 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import PersonaNavigation from '@/components/PersonaNavigation';
+import MeenaWorkspace from '@/components/MeenaWorkspace';
+import RaviWorkspace from '@/components/RaviWorkspace';
+import AnanyaWorkspace from '@/components/AnanyaWorkspace';
+import FarahWorkspace from '@/components/FarahWorkspace';
 import { createPortal } from 'react-dom';
 import { Activity, ArrowUpRight, BadgeCheck, BookOpenCheck, ChevronDown, CircleHelp, FlaskConical, Gauge, Globe2, LayoutDashboard, ListChecks, Plus, Search, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Workflow } from 'lucide-react';
 
@@ -12,6 +17,7 @@ const personas = [
   { id: 'farah', name: 'Farah', role: 'Developer', tagline: 'Where does my model fail?', description: 'Inspect failure patterns, reproduce issues and compare model behaviour.', focus: 'Debugging and model insights', icon: Workflow },
   { id: 'meena', name: 'Meena', role: 'Teacher', tagline: 'What should students learn?', description: 'Explore reviewed examples and turn trustworthy findings into learning moments.', focus: 'Classroom-ready explanations', icon: BookOpenCheck },
 ];
+
 
 const navigation = [
   { label: 'Overview', icon: LayoutDashboard },
@@ -31,7 +37,7 @@ export default function Home() {
   const [active, setActive] = useState('Overview');
   const [persona, setPersona] = useState('');
   const [checkQuestion, setCheckQuestion] = useState('');
-  const [checkResult, setCheckResult] = useState<{question:string;answer:string;latency_ms:number;verifier_model:string;verifier_independence:string}|null>(null);
+  const [checkResult, setCheckResult] = useState<{question:string;answer:string;latency_ms:number;verifier_model:string;verifier_independence:string;verification_status:string;verifier_invoked:boolean;verifier_call_count:number;evidence_backed_claim_count:number}|null>(null);
   const [showPersonaPicker, setShowPersonaPicker] = useState(false);
   const [portalReady, setPortalReady] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
@@ -48,6 +54,8 @@ export default function Home() {
   const [experiments, setExperiments] = useState<Array<{id:string;name:string;status:string;created_at:string;run_count?:number}>>([]);
   const [evaluations, setEvaluations] = useState<Array<{experiment_id:string;sample_size:number;status:string;metrics:{precision:number|null;recall:number|null;f1:number|null;accuracy:number|null};denominators:{tp:number;fp:number;tn:number;fn:number}}>>([]);
   const [annotationAgreement, setAnnotationAgreement] = useState<{double_annotated_case_count:number;observed_agreement:number|null;cohen_kappa:number|null;excluded:{not_double_reviewed:number;unsupported_decision:number;duplicate_reviewer:number};limitations:string[]}|null>(null);
+  const [retrievalEvaluation, setRetrievalEvaluation] = useState<{benchmark_type:string;warning:string;k:number;summary:Record<string,number>;queries:Array<{query:string;ranked_titles:string[]}>}|null>(null);
+  const [calibrationCases, setCalibrationCases] = useState<Array<{confidence:number|null;gold_verdict:string;predicted_verdict:string;language?:string|null;evidence_type?:string|null;source_id?:string|null}>>([]);
   const [apiOnline, setApiOnline] = useState(false);
   const [providerConfigured, setProviderConfigured] = useState(false);
   const [createdExperimentId, setCreatedExperimentId] = useState('');
@@ -55,7 +63,7 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [runSummary, setRunSummary] = useState('');
   const [claims, setClaims] = useState<Array<{claim_id:string;claim_text:string;source_quote?:string|null;verification_id:string;verdict:string;rationale:string;confidence:number|null;review_status?:string;review_count?:number;evidence?:Array<{passage_id:string;title:string;source_url:string;text:string;score:number;nli_signal?:{label:string;explanation:string}}>}>>([]);
-  const [failureCards, setFailureCards] = useState<Array<{id:string;claim_text:string;status:string;original_response:string}>>([]);
+  const [failureCards, setFailureCards] = useState<Array<{id:string;claim_text:string;status:string;original_response:string;verdict?:string;experiment_name?:string;correction_id?:string|null}>>([]);
   const [evidenceTitle, setEvidenceTitle] = useState('');
   const [evidenceText, setEvidenceText] = useState('');
   const [evidenceUrl, setEvidenceUrl] = useState('');
@@ -70,6 +78,7 @@ export default function Home() {
   const [reviewNotes, setReviewNotes] = useState('');
   const [languageReviewerLabel, setLanguageReviewerLabel] = useState('');
   const [languageReviewerNotes, setLanguageReviewerNotes] = useState('');
+  const [languageCorrectedText, setLanguageCorrectedText] = useState('');
 
   useEffect(() => {
     setPortalReady(true);
@@ -101,6 +110,16 @@ export default function Home() {
           else setAnnotationAgreement(null);
         } catch {
           setAnnotationAgreement(null);
+        }
+        try {
+          const retrievalResponse = await fetch(`${API_BASE_URL}/api/v1/evaluations/retrieval-regression?k=5`);
+          if (retrievalResponse.ok) setRetrievalEvaluation(await retrievalResponse.json());
+          else setRetrievalEvaluation(null);
+          const calibrationResponse = await fetch(`${API_BASE_URL}/api/v1/evaluations/verification-dataset`);
+          if (calibrationResponse.ok) { const calibrationData = await calibrationResponse.json(); setCalibrationCases(Array.isArray(calibrationData.cases) ? calibrationData.cases : []); }
+          else setCalibrationCases([]);
+        } catch {
+          setRetrievalEvaluation(null);
         }
       })
       .catch(() => setApiOnline(false));
@@ -134,16 +153,16 @@ export default function Home() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Check could not be completed.');
-      setCheckResult({ question: data.question, answer: data.answer, latency_ms: data.latency_ms, verifier_model: data.verifier_model, verifier_independence: data.verifier_independence });
+      setCheckResult({ question: data.question, answer: data.answer, latency_ms: data.latency_ms, verifier_model: data.verifier_model, verifier_independence: data.verifier_independence, verification_status: data.verification_status ?? 'UNKNOWN', verifier_invoked: data.verifier_invoked === true, verifier_call_count: data.verifier_call_count ?? 0, evidence_backed_claim_count: data.evidence_backed_claim_count ?? 0 });
       const newClaims = (data.claims ?? []).map((item: any) => ({
         claim_id: item.claim_id, claim_text: item.claim_text, source_quote: item.source_quote ?? null, verification_id: item.verification_id,
         verdict: item.verdict ?? 'INSUFFICIENT_EVIDENCE', rationale: item.rationale ?? '',
-        confidence: item.confidence ?? null, review_status: 'PENDING_HUMAN_REVIEW', review_count: 0, evidence: item.evidence ?? [],
+        confidence: item.confidence ?? null, review_status: data.verification_status === 'PENDING_HUMAN_REVIEW' ? 'PENDING_HUMAN_REVIEW' : 'NOT_READY', review_count: 0, evidence: item.evidence ?? [],
       }));
       setClaims(current => [...newClaims, ...current]);
       setExperiments(current => [{ id: data.experiment_id, name: 'Quick check', status: 'MODEL_RUNS_COMPLETE', created_at: new Date().toISOString(), run_count: 1 }, ...current]);
       setCheckQuestion('');
-      setNotice(`Check complete. ${data.claim_count} claims extracted; each verdict remains provisional until human review.`);
+      setNotice(data.verification_status === 'PENDING_HUMAN_REVIEW' ? `Check complete. ${data.claim_count} evidence-backed claims were sent for verification; machine verdicts remain provisional.` : data.verification_status === 'NO_EVIDENCE' ? `Check complete. ${data.claim_count} claims were extracted, but no matching evidence was found. The independent verifier was not invoked.` : data.verification_status === 'NO_CLAIMS' ? 'Check complete. No usable factual claims were extracted, so no verifier call was made.' : `Check complete. Verification outcome: ${data.verification_status}.`);
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Check failed.'); }
     finally { setBusy(false); }
   }
@@ -167,20 +186,25 @@ export default function Home() {
     finally { setBusy(false); }
   }
 
-  async function reviewVariant(variant: typeof matrixVariants[number], decision: string) {
+  async function reviewVariant(variant: typeof matrixVariants[number], decision: string, correctedText = '') {
     if (languageReviewerLabel.trim().length < 2 || languageReviewerNotes.trim().length < 12) {
       setNotice('Enter a distinct reviewer label and a rationale of at least 12 characters before reviewing a language variant.');
+      return;
+    }
+    if (decision === 'WRONG_TRANSLATION' && correctedText.trim().length < 2) {
+      setNotice('Provide corrected wording before marking a variant as a wrong translation.');
       return;
     }
     setBusy(true);
     try {
       const response = await fetch(`${API_BASE_URL}/api/v1/experiments/${variant.experiment_id}/matrix/${variant.id}/review`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ decision, reviewer_id: languageReviewerLabel.trim(), reviewer_notes: languageReviewerNotes.trim() }),
+        body: JSON.stringify({ decision, reviewer_id: languageReviewerLabel.trim(), reviewer_notes: languageReviewerNotes.trim(), ...(decision === 'WRONG_TRANSLATION' ? { corrected_text: correctedText.trim() } : {}) }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Variant review failed');
-      setMatrixVariants(current => current.map(item => item.id === variant.id ? { ...item, semantic_equivalence_status: data.semantic_equivalence_status } : item));
+      setMatrixVariants(current => current.map(item => item.id === variant.id ? { ...item, semantic_equivalence_status: data.semantic_equivalence_status, question_text: data.corrected_text || item.question_text } : item));
+      if (decision === 'WRONG_TRANSLATION') setLanguageCorrectedText('');
       setNotice(`Variant review saved: ${decision.replaceAll('_', ' ').toLowerCase()}.`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Variant review failed.');
@@ -265,6 +289,25 @@ export default function Home() {
     finally { setBusy(false); }
   }
 
+  async function ingestWebsite() {
+    if (!evidenceUrl.trim()) { setNotice('Enter an HTTPS website URL to ingest.'); return; }
+    setBusy(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/v1/evidence/ingest-url`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source_url: evidenceUrl.trim(), language: 'unknown' }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'Website ingestion failed.');
+      setNotice(`Website ingested: ${data.passage_count} passages extracted from ${data.source?.title || evidenceUrl}.`);
+      setEvidenceUrl('');
+      const refreshed = await fetch(`${API_BASE_URL}/api/v1/evidence`);
+      if (refreshed.ok) { const latest = await refreshed.json(); setEvidenceSources(latest.items ?? []); }
+      setEvidenceQuery(''); setEvidenceMatches([]);
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Website ingestion failed.'); }
+    finally { setBusy(false); }
+  }
+
   async function searchEvidence() {
     if (evidenceQuery.trim().length < 2) { setEvidenceMatches([]); return; }
     try {
@@ -299,7 +342,7 @@ export default function Home() {
       const response = await fetch(`${API_BASE_URL}/api/v1/corrections/${correctionDraft.id}/retest`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Retest failed');
-      setRetestResult(`Independent retest: ${data.verdict}. ${data.rationale}`);
+      setRetestResult(`Retest ${data.retest_id} · ${data.model} · ${data.verdict}. ${data.rationale}`);
       const cards = await fetch(`${API_BASE_URL}/api/v1/failure-cards`);
       if (cards.ok) { const latest = await cards.json(); setFailureCards(latest.items ?? []); }
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Retest failed.'); }
@@ -312,6 +355,60 @@ export default function Home() {
     { label: 'Claims verified', value: String(claims.length), note: 'Persisted claim verifications', icon: BadgeCheck },
     { label: 'Confirmed failures', value: String(failureCards.length), note: 'Human-confirmed only', icon: ShieldAlert },
   ];
+
+  async function exportExperimentBundle(experimentId: string) {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/v1/experiments/${experimentId}/export`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'Experiment export failed.');
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'proofloop-' + experimentId.toLowerCase() + '-export.json';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setNotice('Persisted experiment bundle exported. It contains records, not a held-out benchmark score.');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Experiment export failed.');
+    }
+  }
+
+  function exportEvaluationData(format: 'json' | 'csv') {
+    const rows = evaluations.map(item => ({
+      experiment_id: item.experiment_id,
+      experiment_name: experiments.find(e => e.id === item.experiment_id)?.name ?? item.experiment_id,
+      status: item.status,
+      sample_size: item.sample_size,
+      precision: item.metrics.precision,
+      recall: item.metrics.recall,
+      f1: item.metrics.f1,
+      accuracy: item.metrics.accuracy,
+      true_positive: item.denominators.tp,
+      false_positive: item.denominators.fp,
+      true_negative: item.denominators.tn,
+      false_negative: item.denominators.fn,
+      metric_scope: 'human-adjudicated in-sample descriptive; not a held-out benchmark',
+    }));
+    const content = format === 'json'
+      ? JSON.stringify({ exported_at: new Date().toISOString(), scope: 'human-adjudicated in-sample descriptive metrics', items: rows }, null, 2)
+      : [Object.keys(rows[0] ?? { experiment_id: '', experiment_name: '', status: '', sample_size: '', precision: '', recall: '', f1: '', accuracy: '', true_positive: '', false_positive: '', true_negative: '', false_negative: '', metric_scope: '' }).join(','), ...rows.map(row => Object.values(row).map(value => {
+          const raw = value === null || value === undefined ? '' : String(value);
+          return '"' + raw.replaceAll('"', '""') + '"';
+        }).join(','))].join('\\n');
+    const blob = new Blob([content], { type: format === 'json' ? 'application/json' : 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'proofloop-human-evaluation.' + format;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    setNotice('Evaluation ' + format.toUpperCase() + ' export prepared. Values are human-adjudicated in-sample metrics, not public benchmark results.');
+  }
 
   async function startExperiment() {
     if (!experimentName.trim()) { setNotice('Enter an experiment name to continue.'); return; }
@@ -344,6 +441,7 @@ export default function Home() {
         <p className="mt-3 text-xs leading-5 text-slate-400">{persona === 'ananya' ? 'Check answers and inspect evidence.' : persona === 'ravi' ? 'Review language meaning and equivalence.' : persona === 'farah' ? 'Trace model behaviour and failures.' : 'Explore human-reviewed learning examples.'}</p>
         <button onClick={() => setShowPersonaPicker(true)} className="mt-4 text-[11px] font-medium text-teal-300 hover:text-teal-200">Switch workspace ↗</button>
       </div>
+      <PersonaNavigation persona={persona} onNavigate={(label, target) => { const section = document.getElementById(target); section?.scrollIntoView({ behavior: 'smooth', block: 'start' }); setActive(label); }} />
       <div className="mt-auto rounded-2xl border border-teal-400/15 bg-teal-400/[.06] p-4"><div className="mb-2 flex items-center gap-2 text-sm font-semibold text-teal-200"><Sparkles size={15}/> Research mode</div><p className="text-xs leading-5 text-slate-400">Metrics remain blank until real experiment records exist. Demo data will never be mixed with measured results.</p></div>
       <div className="mt-5 flex items-center gap-2 border-t border-white/[.07] pt-4 text-xs text-slate-500"><div className="h-2 w-2 rounded-full bg-amber-400"/> {apiOnline ? 'API connected · SQLite registry' : 'API offline · start backend'}</div>
     </aside>
@@ -356,101 +454,10 @@ export default function Home() {
 
       <div className="mx-auto max-w-[1440px] px-5 py-8 md:px-9">
         {notice && <div role="status" className="mb-5 rounded-xl border border-teal-400/20 bg-teal-400/[.06] px-4 py-3 text-xs text-teal-100">{notice}</div>}
-        {persona === 'ananya' && <div className="space-y-6">
-          <section className="overflow-hidden rounded-3xl border border-teal-300/15 bg-gradient-to-br from-[#10283a] via-[#102033] to-[#101e30] p-7 md:p-10">
-            <div className="max-w-3xl"><span className="text-[10px] font-semibold uppercase tracking-[.24em] text-teal-300">Ananya's Check desk</span><h2 className="mt-4 text-3xl font-semibold leading-tight md:text-4xl">Before you trust an AI answer, <span className="text-teal-300">check what supports it.</span></h2><p className="mt-4 max-w-2xl text-sm leading-6 text-slate-300">Start a guided reliability check. ProofLoop separates claims from evidence and keeps machine verdicts distinct from human review.</p><button onClick={() => { setActive('New experiment'); setShowCreate(true); }} className="mt-7 rounded-xl bg-teal-300 px-5 py-3 text-sm font-bold text-[#06201f] hover:bg-teal-200">Start a guided check <ArrowUpRight size={15} className="ml-2 inline"/></button></div>
-          </section>
-          <section className="rounded-2xl border border-teal-300/15 bg-[#101e30] p-6">
-            <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">Ask ProofLoop to check an answer</h3><p className="mt-1 text-xs text-slate-400">One question, one persisted model response, claim extraction and evidence retrieval.</p></div><span className={providerConfigured ? 'rounded-lg bg-teal-400/10 px-3 py-2 text-[10px] text-teal-200' : 'rounded-lg bg-amber-400/10 px-3 py-2 text-[10px] text-amber-200'}>{providerConfigured ? 'Model connected' : 'Model not configured'}</span></div>
-            <textarea value={checkQuestion} onChange={e=>setCheckQuestion(e.target.value)} rows={3} placeholder="Ask a factual question you want to verify…" className="mt-5 w-full resize-y rounded-xl border border-white/10 bg-[#0b1828] px-4 py-3 text-sm leading-6 text-slate-100 outline-none placeholder:text-slate-600 focus:border-teal-300/50"/>
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><label className="text-xs text-slate-400">Question language <select value={language} onChange={e=>setLanguage(e.target.value)} className="ml-2 rounded-lg border border-white/10 bg-[#0b1828] px-3 py-2 text-xs text-slate-200">{(languageRegistry.length ? languageRegistry : [{name:'English',code:'en-IN'}]).map(item=><option key={item.code} value={item.name}>{item.name}</option>)}</select></label><button disabled={busy || !providerConfigured || checkQuestion.trim().length<8} onClick={runQuickCheck} className="rounded-xl bg-teal-300 px-5 py-3 text-xs font-bold text-[#06201f] disabled:cursor-not-allowed disabled:opacity-40">{busy ? 'Checking…' : 'Check this question'} <ArrowUpRight size={14} className="ml-1 inline"/></button></div>
-            {checkResult && <div className="mt-5 rounded-xl border border-white/[.08] bg-[#0b1828] p-4"><div className="text-[10px] font-semibold uppercase tracking-wider text-teal-300">Latest model response</div><p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-slate-200">{checkResult.answer}</p><div className="mt-4 flex flex-wrap gap-3 border-t border-white/[.07] pt-3 text-[10px] text-slate-500"><span>{checkResult.latency_ms} ms</span><span>Verifier: {checkResult.verifier_model}</span><span>{checkResult.verifier_independence.replaceAll('_',' ')}</span></div><p className="mt-3 text-[10px] leading-4 text-amber-200">A verifier using the same model is not independent. Treat automated verdicts as provisional.</p></div>}
-          </section>
-          <div className="grid gap-4 md:grid-cols-3">
-            <article className="rounded-2xl border border-white/[.08] bg-[#101e30] p-5"><BookOpenCheck className="text-teal-300" size={20}/><h3 className="mt-4 font-semibold">1. See the claims</h3><p className="mt-2 text-xs leading-5 text-slate-400">Important factual statements are separated so each can be checked individually.</p></article>
-            <article className="rounded-2xl border border-white/[.08] bg-[#101e30] p-5"><ShieldCheck className="text-teal-300" size={20}/><h3 className="mt-4 font-semibold">2. Inspect evidence</h3><p className="mt-2 text-xs leading-5 text-slate-400">Open the source passages used by the verifier. Missing evidence is not treated as proof.</p></article>
-            <article className="rounded-2xl border border-white/[.08] bg-[#101e30] p-5"><ListChecks className="text-teal-300" size={20}/><h3 className="mt-4 font-semibold">3. See human review</h3><p className="mt-2 text-xs leading-5 text-slate-400">A model's verdict stays provisional until a reviewer adjudicates it.</p></article>
-          </div>
-          <section className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6"><div className="flex items-center justify-between"><div><h3 className="font-semibold">Your checked claims</h3><p className="mt-1 text-xs text-slate-400">Only records returned by the ProofLoop API appear here.</p></div><span className="text-xs text-slate-500">{claims.length} claims</span></div>
-            <div className="mt-4 grid gap-3 rounded-xl border border-teal-300/10 bg-[#0b1828] p-4 md:grid-cols-2"><label className="text-[11px] text-slate-300">Reviewer label / handle<input value={reviewerLabel} onChange={e=>setReviewerLabel(e.target.value)} maxLength={80} placeholder="Enter your reviewer ID" className="mt-2 w-full rounded-lg border border-white/10 bg-[#101e30] px-3 py-2 text-xs text-slate-100 outline-none focus:border-teal-300/50"/></label><label className="text-[11px] text-slate-300">Adjudication rationale<textarea value={reviewNotes} onChange={e=>setReviewNotes(e.target.value)} maxLength={3000} rows={2} placeholder="Explain why this decision follows from the claim and evidence…" className="mt-2 w-full resize-y rounded-lg border border-white/10 bg-[#101e30] px-3 py-2 text-xs text-slate-100 outline-none focus:border-teal-300/50"/></label><p className="text-[10px] text-slate-500 md:col-span-2">Both fields are required to save a review that can be included in a human-adjudicated benchmark. Use a reviewer handle rather than sensitive personal information.</p></div>
-            {claims.length === 0 ? <div className="mt-6 rounded-xl border border-dashed border-white/10 p-8 text-center"><p className="text-sm font-medium">Nothing checked yet</p><p className="mt-2 text-xs text-slate-500">Start a guided check to create your first reviewable run.</p></div> : claims.slice(0,5).map(claim => <div key={claim.verification_id} className="mt-3 rounded-xl border border-white/[.07] bg-[#0b1828] p-4"><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs font-medium">{claim.claim_text}</span><span className="rounded-md bg-white/[.06] px-2 py-1 text-[10px] text-teal-200">{claim.verdict.replaceAll('_',' ')}</span></div><p className="mt-2 text-xs leading-5 text-slate-400">{claim.rationale || 'No rationale recorded.'}</p>{claim.source_quote && <div className="mt-2 rounded-lg border border-white/[.06] bg-white/[.02] p-2"><p className="text-[9px] font-semibold uppercase tracking-wider text-slate-500">Original response excerpt</p><p className="mt-1 text-xs leading-5 text-slate-300">“{claim.source_quote}”</p></div>}<p className="mt-2 text-[10px] text-slate-500">{claim.evidence?.length ?? 0} linked evidence passages · {claim.review_status || 'Pending human review'} · {claim.review_count ?? 0}/2 reviews</p>{claim.evidence?.slice(0,2).map(source => <div key={source.passage_id} className="mt-2 rounded-lg bg-white/[.03] p-3"><p className="text-[11px] font-semibold text-teal-200">{source.title}</p><p className="mt-1 text-xs leading-5 text-slate-300">{source.text}</p>{source.nli_signal && <div className="mt-2 rounded-md border border-violet-300/15 bg-violet-300/[.04] px-2 py-1.5"><p className="text-[9px] font-semibold uppercase tracking-wider text-violet-200">Auxiliary NLI signal · {source.nli_signal.label.replaceAll('_',' ')}</p><p className="mt-1 text-[10px] leading-4 text-slate-400">{source.nli_signal.explanation}</p></div>}</div>)}{['PENDING_HUMAN_REVIEW','AWAITING_SECOND_REVIEW','REVIEW_DISPUTED'].includes(claim.review_status ?? '') && <div className="mt-3 flex flex-wrap gap-2"><button disabled={busy || reviewerLabel.trim().length===0 || reviewNotes.trim().length===0 || claim.verdict!=='CONTRADICTED' || !(claim.evidence?.length)} title={reviewerLabel.trim().length===0 || reviewNotes.trim().length===0 ? 'Enter a reviewer label and written rationale before adjudicating.' : claim.verdict!=='CONTRADICTED' || !(claim.evidence?.length) ? 'A failure can only be confirmed when the model flags a contradiction and source evidence is attached.' : 'Confirm this evidence-backed model failure'} onClick={()=>reviewClaim(claim.verification_id,'CONFIRMED')} className="rounded-lg border border-teal-400/20 px-3 py-2 text-[10px] text-teal-200 disabled:cursor-not-allowed disabled:opacity-30">{claim.review_status==='REVIEW_DISPUTED'?'Resolve dispute (confirm)':claim.review_status==='AWAITING_SECOND_REVIEW'?'Confirm (second review)':'Confirm failure'}</button><button disabled={busy || reviewerLabel.trim().length===0 || reviewNotes.trim().length===0 || claim.verdict!=='CONTRADICTED' || !(claim.evidence?.length)} title={reviewerLabel.trim().length===0 || reviewNotes.trim().length===0 ? 'Enter a reviewer label and written rationale before adjudicating.' : claim.verdict!=='CONTRADICTED' || !(claim.evidence?.length) ? 'Only an evidence-backed contradiction flag can be overturned.' : 'Overturn this model flag'} onClick={()=>reviewClaim(claim.verification_id,'OVERTURNED')} className="rounded-lg border border-rose-400/20 px-3 py-2 text-[10px] text-rose-200 disabled:cursor-not-allowed disabled:opacity-30">{claim.review_status==='REVIEW_DISPUTED'?'Resolve dispute (overturn)':claim.review_status==='AWAITING_SECOND_REVIEW'?'Overturn (second review)':'Overturn'}</button><button disabled={busy || reviewerLabel.trim().length===0 || reviewNotes.trim().length===0} onClick={()=>reviewClaim(claim.verification_id,'UNCLEAR')} className="rounded-lg border border-white/10 px-3 py-2 text-[10px] text-slate-300 disabled:opacity-40">{claim.review_status==='REVIEW_DISPUTED'?'Resolve dispute (unclear)':claim.review_status==='AWAITING_SECOND_REVIEW'?'Unclear (second review)':'Unclear'}</button><button disabled={busy || reviewerLabel.trim().length===0 || reviewNotes.trim().length===0} onClick={()=>reviewClaim(claim.verification_id,'INSUFFICIENT_EVIDENCE')} className="rounded-lg border border-white/10 px-3 py-2 text-[10px] text-slate-300 disabled:opacity-40">{claim.review_status==='REVIEW_DISPUTED'?'Resolve dispute (insufficient)':claim.review_status==='AWAITING_SECOND_REVIEW'?'Insufficient (second review)':'Insufficient evidence'}</button></div>}</div>)}
-          </section>
-        </div>}
-        {persona === 'ravi' && <div className="space-y-6">
-          <section className="rounded-3xl border border-blue-300/15 bg-gradient-to-br from-[#12283b] to-[#101e30] p-8"><span className="text-[10px] font-semibold uppercase tracking-[.24em] text-blue-300">Ravi's language review desk</span><h2 className="mt-4 text-3xl font-semibold">Meaning must survive <span className="text-blue-300">every script.</span></h2><p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300">Compare generated language variants with their source question. Approve only meaning-preserving versions; flag ambiguity or incorrect translation for correction.</p><div className="mt-6 flex flex-wrap gap-3 text-xs"><span className="rounded-lg border border-white/10 px-3 py-2">{matrixVariants.length} variants in review history</span><span className="rounded-lg border border-white/10 px-3 py-2">{matrixVariants.filter(v=>v.semantic_equivalence_status==='PENDING_HUMAN_REVIEW').length} awaiting review</span></div></section>
-          <section className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6"><h3 className="font-semibold">Create a language review batch</h3><p className="mt-1 text-xs text-slate-400">Choose an approved source question and the language/script combinations you can review. No language is preselected.</p>
-            <label className="mt-4 block text-xs text-slate-300">Approved source question<select value={matrixQuestionId} onChange={e=>setMatrixQuestionId(e.target.value)} className="mt-2 w-full rounded-xl border border-white/10 bg-[#0b1828] px-3 py-3 text-xs">{<option value="">Select a source question</option>}{approvedQuestions.map(q=><option key={q.id} value={q.id}>{q.question_text.slice(0,120)} · {q.language_profile}</option>)}</select></label>
-            <div className="mt-5"><p className="text-xs font-medium text-slate-300">Languages to review</p><div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{languageRegistry.map(lang=><label key={lang.code} className="flex items-center gap-2 rounded-lg border border-white/[.07] bg-[#0b1828] px-3 py-2 text-xs text-slate-300"><input type="checkbox" checked={matrixLanguageCodes.includes(lang.code)} onChange={e=>setMatrixLanguageCodes(current=>e.target.checked?[...current,lang.code]:current.filter(code=>code!==lang.code))}/><span>{lang.name}</span><span className="ml-auto text-[10px] text-slate-500">{lang.code}</span></label>)}</div></div>
-            <div className="mt-5"><p className="text-xs font-medium text-slate-300">Writing formats</p><div className="mt-2 flex flex-wrap gap-3">{[{id:'native',label:'Native script'},{id:'romanized',label:'Romanized'},{id:'code_mixed',label:'Code-mixed'}].map(format=><label key={format.id} className="flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={matrixFormats.includes(format.id)} onChange={e=>setMatrixFormats(current=>e.target.checked?[...current,format.id]:current.filter(item=>item!==format.id))}/>{format.label}</label>)}</div></div>
-            <p className="mt-3 text-[10px] text-slate-500">{matrixLanguageCodes.length * matrixFormats.length} / 30 variants selected. The backend permits at most 30 variants per batch.</p><button disabled={busy || !matrixQuestionId || !matrixLanguageCodes.length || !matrixFormats.length || matrixLanguageCodes.length * matrixFormats.length > 30} onClick={()=>{const q=approvedQuestions.find(item=>item.id===matrixQuestionId);if(q)createLanguageMatrix(q,q.experiment_id);}} className="mt-3 rounded-xl bg-blue-300 px-4 py-3 text-xs font-bold text-[#07182a] disabled:opacity-40">Generate review variants</button>
-          </section>
-          <section className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6"><h3 className="font-semibold">Language equivalence queue</h3><p className="mt-1 text-xs text-slate-400">Compare each generated version with its approved source. Machine-generated variants remain drafts until human review.</p>
-            <div className="mt-4 grid gap-3 md:grid-cols-2">
-              <label className="text-xs text-slate-300">Reviewer label<input value={languageReviewerLabel} onChange={e=>setLanguageReviewerLabel(e.target.value)} maxLength={120} placeholder="Your distinct reviewer handle" className="mt-2 w-full rounded-lg border border-white/10 bg-[#0b1828] px-3 py-2.5 text-xs text-slate-100 outline-none focus:border-blue-300/50"/></label>
-              <label className="text-xs text-slate-300">Review rationale<textarea value={languageReviewerNotes} onChange={e=>setLanguageReviewerNotes(e.target.value)} maxLength={2000} rows={2} placeholder="Explain whether entities, negation, dates and meaning are preserved…" className="mt-2 w-full resize-y rounded-lg border border-white/10 bg-[#0b1828] px-3 py-2.5 text-xs text-slate-100 outline-none focus:border-blue-300/50"/></label>
-            </div>
-            <p className="mt-2 text-[10px] text-slate-500">A distinct reviewer label and a meaningful rationale (at least 12 characters) are required for every decision.</p>
-            {matrixVariants.length===0 ? <div className="mt-6 rounded-xl border border-dashed border-white/10 p-8 text-center"><Globe2 className="mx-auto text-slate-500" size={24}/><p className="mt-3 text-sm">No language variants available</p><p className="mt-1 text-xs text-slate-500">Generate a batch above using an approved source question.</p></div> : matrixVariants.map(variant => <article key={variant.id} className="mt-3 rounded-xl border border-white/[.07] bg-[#0b1828] p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="text-sm font-semibold">{variant.language_name} · {variant.writing_format.replaceAll('_',' ')}</h4><p className="mt-1 text-[10px] text-slate-500">{variant.language_code} · {variant.id}</p></div><span className="rounded-md bg-amber-400/10 px-2 py-1 text-[10px] text-amber-200">{variant.semantic_equivalence_status.replaceAll('_',' ')}</span></div><div className="mt-4 grid gap-2 md:grid-cols-2"><div className="rounded-lg border border-white/[.06] p-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Approved source</p><p className="mt-2 text-xs leading-5 text-slate-300">{approvedQuestions.find(q=>q.id===variant.source_question_id)?.question_text ?? 'Source question not loaded'}</p></div><div className="rounded-lg border border-blue-300/10 bg-blue-300/[.03] p-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-blue-200">Generated variant</p><p className="mt-2 text-xs leading-5 text-slate-200">{variant.question_text}</p></div></div>{variant.semantic_equivalence_status==='PENDING_HUMAN_REVIEW' && <div className="mt-3 flex flex-wrap gap-2"><button disabled={busy} onClick={()=>reviewVariant(variant,'APPROVED')} className="rounded-lg bg-teal-400/15 px-3 py-2 text-xs text-teal-200 disabled:opacity-40">Meaning preserved</button><button disabled={busy} onClick={()=>reviewVariant(variant,'REJECTED')} className="rounded-lg border border-rose-400/20 px-3 py-2 text-xs text-rose-200 disabled:opacity-40">Not equivalent</button><button disabled={busy} onClick={()=>reviewVariant(variant,'UNCLEAR')} className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 disabled:opacity-40">Unclear</button></div>}</article>)}
-          </section>
-        </div>}
-        {persona === 'farah' && <div className="space-y-6">
-          <section className="rounded-3xl border border-violet-300/15 bg-gradient-to-br from-[#211d3b] to-[#101e30] p-8"><span className="text-[10px] font-semibold uppercase tracking-[.24em] text-violet-300">Farah's model observability lab</span><h2 className="mt-4 text-3xl font-semibold">Find where your model <span className="text-violet-300">breaks.</span></h2><p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300">Trace failures across languages, inspect reproducible experiments and distinguish machine flags from human-confirmed failures.</p><button onClick={() => {setActive('New experiment');setShowCreate(true);}} className="mt-6 rounded-xl bg-violet-300 px-4 py-3 text-xs font-bold text-[#17132c]">Configure an experiment <Plus size={14} className="ml-2 inline"/></button></section>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{[{label:'Experiments',value:experiments.length},{label:'Model responses',value:experiments.reduce((n,e)=>n+(e.run_count??0),0)},{label:'Extracted claims',value:claims.length},{label:'Confirmed failures',value:failureCards.length}].map(metric=><article key={metric.label} className="rounded-2xl border border-white/[.08] bg-[#101e30] p-5"><p className="text-xs text-slate-400">{metric.label}</p><p className="mt-3 text-3xl font-semibold">{metric.value}</p></article>)}</div>
-          <div className="grid gap-5 xl:grid-cols-2"><section className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6"><h3 className="font-semibold">Experiment trace</h3>{experiments.length===0?<p className="mt-5 text-xs text-slate-500">No persisted experiments yet.</p>:experiments.map(exp=><div key={exp.id} className="mt-3 rounded-xl border border-white/[.07] bg-[#0b1828] p-3"><div className="flex justify-between gap-3"><b className="text-xs">{exp.name}</b><span className="text-[10px] text-teal-200">{exp.status}</span></div><p className="mt-1 text-[10px] text-slate-500">{exp.id} · {exp.run_count??0} model runs</p></div>)}</section><section className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6"><h3 className="font-semibold">Human-confirmed failure signals</h3>{failureCards.length===0?<p className="mt-5 text-xs text-slate-500">No confirmed failure cards recorded. No failure rate is inferred from empty data.</p>:failureCards.map(card=><div key={card.id} className="mt-3 rounded-xl border border-rose-400/10 bg-[#0b1828] p-3"><p className="text-xs font-medium text-rose-200">{card.claim_text}</p><p className="mt-1 text-[10px] text-slate-500">{card.id} · {card.status}</p><button onClick={()=>correctCard(card.id)} className="mt-3 rounded-lg border border-teal-400/20 px-3 py-2 text-[10px] text-teal-200">Draft evidence-based correction</button></div>)}</section></div>
-          <section className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold">Human-adjudicated evaluation</h3><p className="mt-1 text-xs text-slate-400">Metrics use only claims with a human CONFIRMED or OVERTURNED decision. No labels means no score.</p></div><span className="text-[10px] text-violet-200">In-sample · descriptive</span></div>
-            {evaluations.length===0 ? <p className="mt-5 text-xs text-slate-500">No experiment evaluation records available.</p> : evaluations.map(item=><article key={item.experiment_id} className="mt-4 rounded-xl border border-white/[.07] bg-[#0b1828] p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-xs font-semibold">{experiments.find(e=>e.id===item.experiment_id)?.name ?? item.experiment_id}</p><p className="mt-1 text-[10px] text-slate-500">{item.experiment_id} · {item.sample_size} human-labelled claims</p></div><span className={item.status==='MEASURED'?'text-[10px] text-teal-200':'text-[10px] text-amber-200'}>{item.status.replaceAll('_',' ')}</span></div>
-              {item.sample_size===0 ? <p className="mt-3 text-xs text-slate-400">Not enough human labels to calculate evaluation metrics.</p> : <><div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">{[{name:'Precision',value:item.metrics.precision},{name:'Recall',value:item.metrics.recall},{name:'F1',value:item.metrics.f1},{name:'Accuracy',value:item.metrics.accuracy}].map(metric=><div key={metric.name} className="rounded-lg border border-white/[.06] p-3"><p className="text-[10px] text-slate-500">{metric.name}</p><p className="mt-2 text-lg font-semibold">{metric.value===null?'—':`${(metric.value*100).toFixed(1)}%`}</p></div>)}</div><p className="mt-3 text-[10px] text-slate-500">TP {item.denominators.tp} · FP {item.denominators.fp} · TN {item.denominators.tn} · FN {item.denominators.fn}</p></>}
-            </article>)}
-          </section>
-          <section className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6">
-            <h3 className="font-semibold">Reviewer agreement and annotation quality</h3>
-            <p className="mt-1 text-xs text-slate-400">Pairwise agreement uses the first two distinct reviewer labels on comparable factual decisions. It is not a measure of model accuracy.</p>
-            {!annotationAgreement ? <p className="mt-4 text-xs text-slate-500">Agreement data is not available yet.</p> : <><div className="mt-4 grid gap-3 sm:grid-cols-3"><div className="rounded-xl border border-white/[.06] p-4"><p className="text-[10px] text-slate-500">Double-reviewed cases</p><p className="mt-2 text-2xl font-semibold">{annotationAgreement.double_annotated_case_count}</p></div><div className="rounded-xl border border-white/[.06] p-4"><p className="text-[10px] text-slate-500">Observed agreement</p><p className="mt-2 text-2xl font-semibold">{annotationAgreement.observed_agreement===null?'—':(annotationAgreement.observed_agreement*100).toFixed(1)+'%'}</p></div><div className="rounded-xl border border-white/[.06] p-4"><p className="text-[10px] text-slate-500">Cohen's kappa</p><p className="mt-2 text-2xl font-semibold">{annotationAgreement.cohen_kappa===null?'—':annotationAgreement.cohen_kappa.toFixed(3)}</p></div></div><div className="mt-4 rounded-xl border border-white/[.06] p-4"><p className="text-xs font-semibold">Excluded from agreement</p><p className="mt-2 text-[11px] text-slate-400">Not double-reviewed: {annotationAgreement.excluded.not_double_reviewed} · Duplicate reviewer label: {annotationAgreement.excluded.duplicate_reviewer} · Unsupported decision: {annotationAgreement.excluded.unsupported_decision}</p></div><ul className="mt-3 list-disc space-y-1 pl-5 text-[10px] leading-5 text-slate-500">{annotationAgreement.limitations.map((limitation,index)=><li key={index}>{limitation}</li>)}</ul></>}
-          </section>
-          <section className="rounded-2xl border border-violet-300/15 bg-[#101e30] p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold">Curated evidence corpus</h3><p className="mt-1 text-xs text-slate-400">Add trusted source text, then search indexed passages. Only material you provide is indexed; no source is silently invented or scraped.</p></div><span className="rounded-lg border border-white/10 px-3 py-2 text-[10px] text-violet-200">{evidenceSources.length} sources · {evidenceSources.reduce((n,item)=>n+item.passage_count,0)} passages</span></div>
-            <div className="mt-5 grid gap-3">
-              <label className="text-xs text-slate-300">Source title<input value={evidenceTitle} onChange={e=>setEvidenceTitle(e.target.value)} placeholder="e.g. WHO — Diabetes fact sheet" className="mt-2 w-full rounded-lg border border-white/10 bg-[#0b1828] px-3 py-2.5 text-xs outline-none focus:border-violet-300/50"/></label>
-              <label className="text-xs text-slate-300">Source URL<input value={evidenceUrl} onChange={e=>setEvidenceUrl(e.target.value)} placeholder="https://…" className="mt-2 w-full rounded-lg border border-white/10 bg-[#0b1828] px-3 py-2.5 text-xs outline-none focus:border-violet-300/50"/></label>
-              <label className="text-xs text-slate-300">Evidence text <textarea value={evidenceText} onChange={e=>setEvidenceText(e.target.value)} rows={5} placeholder="Paste relevant source text with enough context to preserve meaning (minimum 30 characters)." className="mt-2 w-full rounded-lg border border-white/10 bg-[#0b1828] px-3 py-3 text-xs leading-5 outline-none focus:border-violet-300/50"/></label>
-            </div>
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="text-[10px] text-slate-500">Use authoritative sources and respect their licence/terms. Retrieval currently uses lexical BM25, not semantic multilingual search.</p><button disabled={busy||evidenceTitle.trim().length<3||evidenceText.trim().length<30} onClick={addEvidence} className="rounded-lg bg-violet-300 px-4 py-2.5 text-xs font-bold text-[#17132c] disabled:opacity-40">{busy?'Saving…':'Add to evidence corpus'}</button></div>
-            <div className="mt-6 border-t border-white/[.07] pt-5"><h4 className="text-sm font-semibold">Search indexed evidence</h4><div className="mt-3 flex flex-col gap-2 sm:flex-row"><input value={evidenceQuery} onChange={e=>setEvidenceQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')searchEvidence();}} placeholder="Search a claim or key phrase…" className="min-w-0 flex-1 rounded-lg border border-white/10 bg-[#0b1828] px-3 py-2.5 text-xs outline-none focus:border-violet-300/50"/><button onClick={searchEvidence} disabled={evidenceQuery.trim().length<2} className="rounded-lg border border-violet-300/20 px-4 py-2.5 text-xs text-violet-200 disabled:opacity-40">Search passages</button></div>
-              {evidenceMatches.length>0&&<div className="mt-3 space-y-2">{evidenceMatches.map(item=><article key={item.passage_id} className="rounded-lg border border-white/[.07] bg-[#0b1828] p-3"><div className="flex flex-wrap justify-between gap-2"><b className="text-xs text-violet-200">{item.title}</b><span className="text-[10px] text-slate-500">BM25 score {item.score}</span></div><p className="mt-2 text-xs leading-5 text-slate-300">{item.text}</p>{item.source_url&&<a href={item.source_url} target="_blank" rel="noreferrer" className="mt-2 inline-block text-[10px] text-violet-200 underline">Open source</a>}</article>)}</div>}
-              {evidenceQuery.trim().length>=2&&evidenceMatches.length===0&&<p className="mt-3 text-xs text-slate-500">No matching passages yet. Add relevant source material above, then search again.</p>}
-            </div>
-            <div className="mt-5 border-t border-white/[.07] pt-5"><h4 className="text-sm font-semibold">Indexed sources</h4>{evidenceSources.length===0?<p className="mt-3 rounded-lg border border-dashed border-white/10 p-4 text-xs text-slate-500">Evidence corpus is empty. Add a curated source to begin building a traceable knowledge base.</p>:<div className="mt-3 space-y-2">{evidenceSources.map(source=><div key={source.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/[.07] bg-[#0b1828] p-3"><div><p className="text-xs font-medium">{source.title}</p><p className="mt-1 text-[10px] text-slate-500">{source.publisher||'Publisher not recorded'} · {source.language} · {source.id}</p>{source.source_url&&<a href={source.source_url} target="_blank" rel="noreferrer" className="mt-1 inline-block text-[10px] text-violet-200 underline">View source</a>}</div><span className="text-[10px] text-slate-400">{source.passage_count} passages</span></div>)}</div>}</div>
-          </section>
-          <section className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6"><h3 className="font-semibold">Language coverage inventory</h3><p className="mt-1 text-xs text-slate-400">Provider capability is not the same as ProofLoop validation.</p><div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{languageRegistry.map(lang=><div key={lang.code} className="flex justify-between rounded-lg border border-white/[.06] bg-[#0b1828] px-3 py-2 text-xs"><span>{lang.name}</span><span className="text-amber-200">NOT TESTED</span></div>)}</div></section>
-        </div>}
-        {persona === 'meena' && <div className="space-y-6">
-          <section className="rounded-3xl border border-amber-200/15 bg-gradient-to-br from-[#30271b] to-[#101e30] p-8">
-            <span className="text-[10px] font-semibold uppercase tracking-[.24em] text-amber-200">Meena's teaching studio</span>
-            <h2 className="mt-4 text-3xl font-semibold">Teach from evidence, <span className="text-amber-200">not assumptions.</span></h2>
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300">Build classroom discussions from claims that a human reviewer has actually adjudicated. Every case keeps the machine assessment, human decision and retrieved source material visible.</p>
-            <div className="mt-6 grid gap-3 sm:grid-cols-3">
-              <div className="rounded-xl border border-white/10 bg-black/10 p-4"><p className="text-xs text-slate-400">Adjudicated cases</p><p className="mt-2 text-2xl font-semibold">{claims.filter(c=>['CONFIRMED','OVERTURNED'].includes(c.review_status??'')).length}</p></div>
-              <div className="rounded-xl border border-white/10 bg-black/10 p-4"><p className="text-xs text-slate-400">Human-confirmed failures</p><p className="mt-2 text-2xl font-semibold">{claims.filter(c=>c.review_status==='CONFIRMED').length}</p></div>
-              <div className="rounded-xl border border-white/10 bg-black/10 p-4"><p className="text-xs text-slate-400">Human-overturned flags</p><p className="mt-2 text-2xl font-semibold">{claims.filter(c=>c.review_status==='OVERTURNED').length}</p></div>
-            </div>
-          </section>
-          <section className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6">
-            <div className="flex flex-wrap items-end justify-between gap-3"><div><h3 className="font-semibold">Classroom case library</h3><p className="mt-1 text-xs text-slate-400">Only CONFIRMED and OVERTURNED human decisions appear here. Pending and unclear cases are excluded.</p></div><span className="text-[10px] text-amber-200">Human-adjudicated only</span></div>
-            <div className="mt-5 grid gap-3 sm:grid-cols-[1fr_220px]">
-              <input value={teacherSearch} onChange={e=>setTeacherSearch(e.target.value)} placeholder="Search claim or evidence…" className="rounded-xl border border-white/10 bg-[#0b1828] px-3 py-3 text-xs text-slate-200 outline-none focus:border-amber-200/40"/>
-              <select value={teacherFilter} onChange={e=>setTeacherFilter(e.target.value)} className="rounded-xl border border-white/10 bg-[#0b1828] px-3 py-3 text-xs text-slate-200"><option value="ALL">All adjudicated cases</option><option value="CONFIRMED">Confirmed failures</option><option value="OVERTURNED">Overturned model flags</option></select>
-            </div>
-            {claims.filter(c=>['CONFIRMED','OVERTURNED'].includes(c.review_status??'')).filter(c=>teacherFilter==='ALL'||c.review_status===teacherFilter).filter(c=>(c.claim_text+' '+(c.rationale??' ')+' '+(c.evidence??[]).map(e=>e.title+' '+e.text).join(' ')).toLowerCase().includes(teacherSearch.toLowerCase())).length===0 ? <div className="mt-6 rounded-xl border border-dashed border-white/10 p-8 text-center"><BookOpenCheck className="mx-auto text-slate-500" size={24}/><p className="mt-3 text-sm">No matching reviewed cases</p><p className="mt-1 text-xs text-slate-500">Cases appear after a reviewer records CONFIRMED or OVERTURNED. Try another filter or review claims in Ananya's workspace.</p></div> : claims.filter(c=>['CONFIRMED','OVERTURNED'].includes(c.review_status??'')).filter(c=>teacherFilter==='ALL'||c.review_status===teacherFilter).filter(c=>(c.claim_text+' '+(c.rationale??' ')+' '+(c.evidence??[]).map(e=>e.title+' '+e.text).join(' ')).toLowerCase().includes(teacherSearch.toLowerCase())).map((claim,index)=><article key={claim.verification_id} className="mt-4 rounded-xl border border-white/[.07] bg-[#0b1828] p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-[10px] uppercase tracking-wider text-slate-500">Case {index+1} · {claim.claim_id}</span><span className={claim.review_status==='CONFIRMED'?'rounded-md bg-rose-400/10 px-2 py-1 text-[10px] text-rose-200':'rounded-md bg-teal-400/10 px-2 py-1 text-[10px] text-teal-200'}>Human decision: {claim.review_status}</span></div>
-              <h4 className="mt-3 text-sm font-semibold leading-6 text-slate-100">{claim.claim_text}</h4>
-              <div className="mt-3 grid gap-3 md:grid-cols-2"><div className="rounded-lg border border-white/[.06] p-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Machine assessment</p><p className="mt-2 text-xs text-slate-300">{claim.verdict.replaceAll('_',' ')}{claim.confidence!==null?` · confidence ${(claim.confidence*100).toFixed(0)}%`:''}</p><p className="mt-2 text-xs leading-5 text-slate-400">{claim.rationale||'No machine rationale was recorded.'}</p></div>
-                <div className="rounded-lg border border-amber-200/10 bg-amber-200/[.03] p-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-amber-200">Teaching takeaway</p><p className="mt-2 text-xs leading-5 text-slate-300">{claim.review_status==='CONFIRMED'?'A human reviewer confirmed this claim as a failure. Ask learners to identify the unsupported or incorrect part, then compare it with the cited evidence.':'A human reviewer overturned the machine flag. Use this case to discuss why automated verification can misclassify a claim and why evidence must be read in context.'}</p></div></div>
-              <div className="mt-4"><p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Evidence attached to this review</p>{claim.evidence?.length ? claim.evidence.map(source=><div key={source.passage_id} className="mt-2 rounded-lg border border-white/[.06] p-3"><p className="text-[11px] font-semibold text-teal-200">{source.title}</p><p className="mt-1 text-xs leading-5 text-slate-300">{source.text}</p>{source.nli_signal && <div className="mt-2 rounded-md border border-violet-300/15 bg-violet-300/[.04] px-2 py-1.5"><p className="text-[9px] font-semibold uppercase tracking-wider text-violet-200">Auxiliary NLI signal · {source.nli_signal.label.replaceAll('_',' ')}</p><p className="mt-1 text-[10px] leading-4 text-slate-400">{source.nli_signal.explanation}</p></div>}{source.source_url&&<a href={source.source_url} target="_blank" rel="noreferrer" className="mt-2 inline-block text-[10px] text-teal-300 underline">Open source</a>}</div>) : <p className="mt-2 rounded-lg border border-amber-200/10 p-3 text-xs text-amber-100">No retrieved evidence was attached. Use this case to discuss evidence gaps, not as a fact established by a source.</p>}</div>
-              <button onClick={()=>navigator.clipboard.writeText(['ProofLoop classroom case','Claim: '+claim.claim_text,'Human decision: '+claim.review_status,'Machine assessment: '+claim.verdict,'Rationale: '+claim.rationale,'Teaching takeaway: '+(claim.review_status==='CONFIRMED'?'Human reviewer confirmed a failure; compare the claim with the evidence.':'Human reviewer overturned the machine flag; discuss contextual misclassification.'),'Evidence: '+(claim.evidence??[]).map(e=>e.title+' — '+e.source_url+' — '+e.text).join(' | ')].join(String.fromCharCode(10))).then(()=>setNotice('Classroom case copied.')).catch(()=>setNotice('Could not copy this case in the current browser.'))} className="mt-4 rounded-lg border border-amber-200/20 px-3 py-2 text-[10px] font-medium text-amber-100 hover:bg-amber-200/5">Copy classroom case</button>
-            </article>)}
-          </section>
-          <p className="text-[10px] leading-5 text-slate-500">Teaching takeaways are rule-based prompts derived from the recorded human decision. They are not independently verified lesson content. Inspect the cited evidence before using a case in class.</p>
-        </div>}
+        <AnanyaWorkspace providerConfigured={providerConfigured} checkQuestion={checkQuestion} onQuestionChange={setCheckQuestion} language={language} onLanguageChange={setLanguage} languageRegistry={languageRegistry} busy={busy} checkResult={checkResult} onRunQuickCheck={runQuickCheck} claims={claims} reviewerLabel={reviewerLabel} onReviewerLabelChange={setReviewerLabel} reviewNotes={reviewNotes} onReviewNotesChange={setReviewNotes} onReviewClaim={reviewClaim} onStartCheck={()=>{setActive('New experiment');setShowCreate(true);}} />
+        <RaviWorkspace matrixVariants={matrixVariants} approvedQuestions={approvedQuestions} matrixQuestionId={matrixQuestionId} onMatrixQuestionChange={setMatrixQuestionId} languageRegistry={languageRegistry} matrixLanguageCodes={matrixLanguageCodes} onLanguageCodesChange={setMatrixLanguageCodes} matrixFormats={matrixFormats} onFormatsChange={setMatrixFormats} busy={busy} onCreateMatrix={(question)=>createLanguageMatrix(question,question.experiment_id)} reviewerLabel={languageReviewerLabel} onReviewerLabelChange={setLanguageReviewerLabel} reviewerNotes={languageReviewerNotes} onReviewerNotesChange={setLanguageReviewerNotes} correctedText={languageCorrectedText} onCorrectedTextChange={setLanguageCorrectedText} onReviewVariant={reviewVariant} />
+        <FarahWorkspace experiments={experiments} claims={claims} failureCards={failureCards} correctionDraft={correctionDraft} busy={busy} retestResult={retestResult} retrievalEvaluation={retrievalEvaluation} calibrationCases={calibrationCases} evaluations={evaluations} annotationAgreement={annotationAgreement} evidenceSources={evidenceSources} evidenceTitle={evidenceTitle} evidenceUrl={evidenceUrl} evidenceText={evidenceText} evidenceQuery={evidenceQuery} evidenceMatches={evidenceMatches} languageRegistry={languageRegistry} onCorrectCard={correctCard} onRetestCorrection={retestCorrection} onExportEvaluationData={exportEvaluationData} onExportExperimentBundle={exportExperimentBundle} onIngestWebsite={ingestWebsite} onAddEvidence={addEvidence} onSearchEvidence={searchEvidence} onStartExperiment={()=>{setActive('New experiment');setShowCreate(true);}} onEvidenceTitleChange={setEvidenceTitle} onEvidenceUrlChange={setEvidenceUrl} onEvidenceTextChange={setEvidenceText} onEvidenceQueryChange={setEvidenceQuery} />
+        {persona === 'meena' && <MeenaWorkspace claims={claims} teacherSearch={teacherSearch} teacherFilter={teacherFilter} onSearchChange={setTeacherSearch} onFilterChange={setTeacherFilter} onNotice={setNotice} />}
         <footer className="mt-8 flex flex-col justify-between gap-2 border-t border-white/[.07] pt-5 text-[11px] text-slate-600 sm:flex-row"><span>ProofLoop · Research build · 0.1.0</span><span>Scientific integrity over impressive-looking numbers.</span></footer>
       </div>
     </section>

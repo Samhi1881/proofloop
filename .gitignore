@@ -11,3 +11,6 @@ __pycache__/
 htmlcov/
 *.db
 .DS_Store
+
+# Public benchmark downloads and generated prediction artifacts
+backend/data/public_benchmarks/

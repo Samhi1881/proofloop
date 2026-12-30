@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -254,6 +255,29 @@ def initialize_database():
             created_at TEXT NOT NULL
         )""")
 
+        db.execute("""CREATE TABLE IF NOT EXISTS experiment_provenance (
+            experiment_id TEXT PRIMARY KEY REFERENCES experiments(id),
+            schema_version INTEGER NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL,
+            api_mode TEXT NOT NULL, endpoint_host TEXT, verifier_provider TEXT,
+            verifier_model TEXT, verifier_configured INTEGER NOT NULL,
+            retrieval_method TEXT NOT NULL, prompt_version TEXT NOT NULL,
+            software_commit TEXT, created_at TEXT NOT NULL
+        )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS run_provenance (
+            run_id TEXT PRIMARY KEY REFERENCES model_runs(id),
+            prompt_sha256 TEXT NOT NULL, temperature REAL NOT NULL,
+            provider TEXT NOT NULL, model TEXT NOT NULL, api_mode TEXT NOT NULL,
+            endpoint_host TEXT, verifier_provider TEXT, verifier_model TEXT,
+            retrieval_method TEXT NOT NULL, software_commit TEXT,
+            recorded_at TEXT NOT NULL
+        )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS verification_attempts (
+            id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES model_runs(id),
+            status TEXT NOT NULL, verifier_provider TEXT, verifier_model TEXT,
+            independent INTEGER NOT NULL, error_code TEXT, error_message TEXT,
+            claim_count INTEGER, started_at TEXT NOT NULL, finished_at TEXT
+        )""")
+
         db.execute("""CREATE TABLE IF NOT EXISTS question_variants (
             id TEXT PRIMARY KEY, experiment_id TEXT NOT NULL REFERENCES experiments(id),
             source_question_id TEXT NOT NULL REFERENCES questions(id),
@@ -367,13 +391,26 @@ def list_experiments():
 def create_experiment(payload: ExperimentCreate):
     experiment_id = f"EXP-{uuid4().hex[:8].upper()}"
     created_at = datetime.now(timezone.utc).isoformat()
+    selected_provider = provider_name() if payload.target_provider == "auto" else payload.target_provider
+    selected_model = payload.target_model or DEFAULT_MODEL
+    verifier_configured = bool(os.getenv("PROOFLOOP_VERIFIER_API_KEY") and os.getenv("PROOFLOOP_VERIFIER_MODEL") and os.getenv("PROOFLOOP_VERIFIER_BASE_URL"))
     with connection() as db:
         db.execute("""INSERT INTO experiments
             (id, name, language_profile, target_provider, target_model, question_count, repetitions, status, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (experiment_id, payload.name, payload.language_profile, provider_name() if payload.target_provider == "auto" else payload.target_provider,
-             payload.target_model or DEFAULT_MODEL, payload.question_count, payload.repetitions, "CONFIGURED", created_at))
-    return {"id": experiment_id, **payload.model_dump(), "target_provider": provider_name() if payload.target_provider == "auto" else payload.target_provider, "target_model": payload.target_model or DEFAULT_MODEL, "status": "CONFIGURED", "created_at": created_at, "run_count": 0, "questions": [], "runs": []}
+            (experiment_id, payload.name, payload.language_profile, selected_provider,
+             selected_model, payload.question_count, payload.repetitions, "CONFIGURED", created_at))
+        db.execute("""INSERT INTO experiment_provenance
+            (experiment_id,schema_version,provider,model,api_mode,endpoint_host,verifier_provider,
+             verifier_model,verifier_configured,retrieval_method,prompt_version,software_commit,created_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (experiment_id,1,selected_provider,selected_model,API_MODE,urlsplit(BASE_URL).hostname,
+             os.getenv("PROOFLOOP_VERIFIER_PROVIDER","openrouter") if verifier_configured else None,
+             os.getenv("PROOFLOOP_VERIFIER_MODEL") or None,int(verifier_configured),
+             os.getenv("PROOFLOOP_RETRIEVAL_METHOD","bm25"),
+             os.getenv("PROOFLOOP_PROMPT_VERSION","unspecified"),
+             os.getenv("PROOFLOOP_GIT_COMMIT") or None,created_at))
+    return {"id": experiment_id, **payload.model_dump(), "target_provider": selected_provider, "target_model": selected_model, "status": "CONFIGURED", "created_at": created_at, "run_count": 0, "questions": [], "runs": []}
 
 
 @app.get("/api/v1/experiments/{experiment_id}")
@@ -590,11 +627,21 @@ async def run_experiment(experiment_id: str, payload: RunRequest):
                 "prompt_tokens": usage.get("prompt_tokens"), "completion_tokens": usage.get("completion_tokens"),
                 "status": status, "error_code": error_code, "created_at": datetime.now(timezone.utc).isoformat(),
             }
+            prompt_hash = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
             with connection() as db:
                 db.execute("""INSERT INTO model_runs
                     (id, experiment_id, question_id, repetition, provider, model, prompt, response,
                      latency_ms, prompt_tokens, completion_tokens, status, error_code, created_at)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", tuple(record.values()))
+                db.execute("""INSERT INTO run_provenance
+                    (run_id,prompt_sha256,temperature,provider,model,api_mode,endpoint_host,
+                     verifier_provider,verifier_model,retrieval_method,software_commit,recorded_at)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (run_id,prompt_hash,0.0,provider_name(),model,API_MODE,urlsplit(BASE_URL).hostname,
+                     os.getenv("PROOFLOOP_VERIFIER_PROVIDER","openrouter") if os.getenv("PROOFLOOP_VERIFIER_MODEL") else None,
+                     os.getenv("PROOFLOOP_VERIFIER_MODEL") or None,
+                     os.getenv("PROOFLOOP_RETRIEVAL_METHOD","bm25"),
+                     os.getenv("PROOFLOOP_GIT_COMMIT") or None,record["created_at"]))
             runs.append(record)
     with connection() as db:
         db.execute("UPDATE experiments SET status = 'MODEL_RUNS_COMPLETE' WHERE id = ?", (experiment_id,))
