@@ -26,7 +26,7 @@ class ExperimentManifestTests(unittest.TestCase):
             )
             with patch("scripts.create_experiment_manifest.git_commit", return_value="abc123"):
                 manifest = build_manifest(args)
-            self.assertEqual(manifest["dataset"]["sha256"], manifest["dataset"]["sha256"])
+            self.assertEqual(manifest["dataset"]["sha256"], hashlib.sha256(dataset.read_bytes()).hexdigest())
             self.assertEqual(manifest["software"]["git_commit"], "abc123")
             self.assertEqual(manifest["target"]["model"], "sarvam-105b")
             self.assertNotIn("api_key", json.dumps(manifest).casefold())
