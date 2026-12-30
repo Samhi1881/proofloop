@@ -1,0 +1,100 @@
+# Public benchmark protocol
+
+This protocol evaluates ProofLoop against original public datasets. The repository stores evaluation code and small synthetic unit fixtures; downloaded benchmark files and prediction artifacts stay outside Git.
+
+## Selected datasets
+
+| Dataset | Official source | Intended evaluation |
+|---|---|---|
+| FEVER | https://fever.ai/dataset/fever.html | Three-way claim verdict and evidence-set retrieval |
+| RAGTruth | https://github.com/ParticleMedia/RAGTruth | Hallucination detection at response-case and character-span level |
+| HaluEval | https://github.com/RUCAIBox/HaluEval | Paired correct/hallucinated answer recognition |
+| FEVEROUS (extension) | https://fever.ai/dataset/feverous.html | Text plus table-cell evidence reasoning; separate adapter required |
+
+FEVER has SUPPORTS, REFUTES and NOT ENOUGH INFO labels. Its evidence annotations are sets: a prediction receives evidence credit only when it recovers at least one complete gold evidence set. RAGTruth supplies response-level records and human-labelled character offsets for hallucinated spans. HaluEval task-specific QA, dialogue and summarization files provide a reference answer and a generated hallucinated counterpart.
+
+## Data handling
+
+1. Download original files from official dataset repositories/pages.
+2. Record dataset release, source URL, download date, file SHA-256, split and licence in the experiment manifest.
+3. Keep raw files under backend/data/public_benchmarks/ (ignored by Git); never commit datasets.
+4. Preserve official test splits. Do not tune prompts, thresholds, retrieval settings or model selection against test data.
+5. Keep predictions in JSONL with stable official sample IDs. Report missing prediction IDs and scored sample counts.
+6. Store raw model outputs and ProofLoop intermediate claims/evidence separately from final predictions.
+
+## Prediction contracts
+
+The scorer is backend/scripts/evaluate_public_benchmarks.py. It is model-agnostic and does not make provider calls. First run ProofLoop and export predictions in these formats.
+
+### FEVER
+
+Gold input: official labelled FEVER JSONL (train/dev or labelled paper test). Prediction JSONL:
+
+~~~json
+{"id": 123, "predicted_label": "SUPPORTS", "predicted_evidence": [["Page_Title", 4]]}
+~~~
+
+predicted_evidence contains [Wikipedia page title, sentence index] pairs. Verdict labels are SUPPORTS, REFUTES, NOT ENOUGH INFO. The report includes verdict accuracy/macro-F1, evidence-complete accuracy, and FEVER score (correct label plus a complete evidence set; NOT ENOUGH INFO requires the correct label).
+
+Example:
+
+~~~powershell
+python backend/scripts/evaluate_public_benchmarks.py --benchmark fever --gold backend/data/public_benchmarks/fever/paper_dev.jsonl --predictions backend/data/public_benchmarks/predictions/fever-proofloop.jsonl --split paper_dev --model proofloop-sarvam-nemotron --output backend/data/public_benchmarks/results/fever-proofloop.json
+~~~
+
+### RAGTruth
+
+Gold input: official response.jsonl. Prediction JSONL:
+
+~~~json
+{"id": "response-id", "predicted_spans": [{"start": 12, "end": 31}]}
+~~~
+
+Offsets are character offsets into the exact original response string, using Python zero-based, end-exclusive convention. Do not normalize, trim or rewrite the response before applying offsets. The report includes character-level span precision/recall/F1 and response-level hallucination classification.
+
+Example:
+
+~~~powershell
+python backend/scripts/evaluate_public_benchmarks.py --benchmark ragtruth --gold backend/data/public_benchmarks/ragtruth/response.jsonl --predictions backend/data/public_benchmarks/predictions/ragtruth-proofloop.jsonl --split test --model proofloop-sarvam-nemotron --output backend/data/public_benchmarks/results/ragtruth-proofloop.json
+~~~
+
+### HaluEval
+
+Gold input: one official task JSON file (qa_data.json, dialogue_data.json, or summarization_data.json). Prediction JSONL contains one record per original example, with the same id (or stable row index if the release has no ID) and two decisions:
+
+~~~json
+{"id": "example-id", "right_answer_hallucination": "NO", "hallucinated_answer_hallucination": "YES"}
+~~~
+
+For dialogue use right_response_hallucination and hallucinated_response_hallucination; for summarization use right_summary_hallucination and hallucinated_summary_hallucination. Labels are YES or NO.
+
+Example:
+
+~~~powershell
+python backend/scripts/evaluate_public_benchmarks.py --benchmark halueval --task qa --gold backend/data/public_benchmarks/halueval/qa_data.json --predictions backend/data/public_benchmarks/predictions/halueval-qa-proofloop.jsonl --split official_task_qa --model proofloop-sarvam-nemotron --output backend/data/public_benchmarks/results/halueval-qa-proofloop.json
+~~~
+
+## Baselines and fair comparison
+
+Run all systems on exactly the same official sample IDs and split:
+- BM25-only retrieval + the same verdict policy.
+- Dense retrieval (when configured) + the same verdict policy.
+- Hybrid BM25+dense retrieval + reranking (when configured).
+- Target-model-only judgement without the independent verifier.
+- Full ProofLoop pipeline with independent verifier and evidence traceability.
+
+Use the same model versions, prompts, retrieval corpus, candidate limits, token budgets and thresholds wherever the comparison permits. Record unavoidable differences. Do not describe a different model's output as an ablation of ProofLoop.
+
+## Metrics and reporting
+
+- Classification: accuracy, per-class precision/recall/F1, macro-F1 and confusion matrix.
+- FEVER: evidence-complete accuracy and FEVER score, in addition to verdict metrics.
+- RAGTruth: character-span precision/recall/F1 and response-level classification.
+- HaluEval: paired answer hallucination-detection accuracy, macro-F1 and confusion matrix.
+- Operational: latency, token usage, provider/model, error count and cost where available.
+- Report dataset version, official split, scored N, missing IDs, prediction coverage and confidence intervals. Bootstrap confidence intervals by source/question group, not by individual span.
+- Do not combine scores across datasets into one headline accuracy. They measure different tasks and annotation schemes.
+
+## Important limitations
+
+The scoring harness is implemented, but no public benchmark result is claimed until predictions have actually been generated by ProofLoop and scored. FEVEROUS is a future extension; the current script does not yet parse FEVEROUS table-cell evidence. These English-language datasets do not establish Indian-language or code-mixed performance. That requires a separately sourced and human-reviewed evaluation set.
