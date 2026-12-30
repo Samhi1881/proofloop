@@ -19,6 +19,39 @@ def tokenise(value: str) -> list[str]:
     return re.findall(r"[\w]+", value.casefold(), flags=re.UNICODE)
 
 
+# Function words are not useful for deciding whether a passage is about a claim.
+# This is a conservative guard for the English BM25 fallback, not a multilingual
+# stopword model.
+_RETRIEVAL_STOPWORDS = {
+    "a", "an", "and", "are", "as", "at", "be", "been", "being", "but", "by",
+    "can", "could", "did", "do", "does", "for", "from", "had", "has", "have",
+    "he", "her", "hers", "him", "his", "how", "i", "if", "in", "into", "is",
+    "it", "its", "may", "might", "not", "of", "on", "or", "our", "ours",
+    "she", "should", "so", "some", "such", "than", "that", "the", "their",
+    "theirs", "them", "then", "there", "these", "they", "this", "those",
+    "through", "to", "under", "up", "us", "was", "we", "were", "what",
+    "when", "where", "which", "who", "why", "will", "with", "would", "you",
+    "your", "yours",
+}
+
+
+def _meaningful_terms(value: str) -> set[str]:
+    return {term for term in tokenise(value)
+            if len(term) > 2 and term not in _RETRIEVAL_STOPWORDS}
+
+
+def _has_meaningful_overlap(query: str, passage: str) -> bool:
+    """Reject fuzzy-only matches that share no claim-specific vocabulary."""
+    query_terms = _meaningful_terms(query)
+    passage_terms = _meaningful_terms(passage)
+    if not query_terms or not passage_terms:
+        return False
+    overlap = query_terms.intersection(passage_terms)
+    # Two content terms are a useful minimum; one longer term is allowed for
+    # short atomic claims such as "hydration helps".
+    return len(overlap) >= 2 or any(len(term) >= 7 for term in overlap)
+
+
 def split_passages(text: str, max_chars: int = 900, overlap_chars: int = 120) -> list[str]:
     if max_chars < 100 or overlap_chars < 0 or overlap_chars >= max_chars:
         raise ValueError("Passage size must be at least 100 characters and overlap smaller than passage size.")
@@ -231,8 +264,9 @@ def retrieve_bm25(db, query: str, limit: int = 5, language: str | None = None):
                     matched_weight += weight
             if total_weight:
                 fuzzy_score = matched_weight / total_weight
-        # Avoid surfacing weak fuzzy-only matches as evidence candidates.
-        if lexical_score == 0 and fuzzy_score < 0.2:
+        # Trigram similarity can rank spelling variants, but cannot establish
+        # topical relevance by itself. Require meaningful lexical overlap.
+        if lexical_score <= 0 or not _has_meaningful_overlap(query, row["text"]):
             continue
         base_score = lexical_score + (0.35 * fuzzy_score)
         language_match = bool(language and language.casefold() != "unknown" and
