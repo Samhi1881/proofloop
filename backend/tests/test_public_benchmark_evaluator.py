@@ -45,12 +45,15 @@ def test_fever_requires_complete_evidence_set(tmp_path):
 def test_ragtruth_scores_character_spans_and_case_detection(tmp_path):
     gold = tmp_path / "ragtruth.jsonl"
     predictions = tmp_path / "predictions.jsonl"
-    write_jsonl(gold, [{"id": "r1", "response": "abcdef", "labels": [{"start": 1, "end": 4}]}])
-    write_jsonl(predictions, [{"id": "r1", "predicted_spans": [{"start": 2, "end": 5}]}])
+    write_jsonl(gold, [{"id": "r1", "response": "abcdef", "labels": [{"start": 1, "end": 4}]}
+        ,{"id": "r2", "response": "abcdef", "labels": [{"start": 1, "end": 4, "implicit_true": true}]}])
+    write_jsonl(predictions, [{"id": "r1", "predicted_spans": [{"start": 2, "end": 5}]}
+        ,{"id": "r2", "predicted_spans": []}])
     result = benchmark.score_ragtruth(gold, predictions)
     assert result["span_metrics"]["character_precision"] == 2 / 3
     assert result["span_metrics"]["character_recall"] == 2 / 3
     assert result["case_metrics"]["accuracy"] == 1
+    assert result["span_metrics"]["fp_characters"] == 1
 
 
 def test_halueval_scores_paired_answers(tmp_path):
