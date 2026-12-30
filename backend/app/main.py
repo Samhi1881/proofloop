@@ -271,6 +271,12 @@ def initialize_database():
             retrieval_method TEXT NOT NULL, software_commit TEXT,
             recorded_at TEXT NOT NULL
         )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS verification_attempts (
+            id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES model_runs(id),
+            status TEXT NOT NULL, verifier_provider TEXT, verifier_model TEXT,
+            independent INTEGER NOT NULL, error_code TEXT, error_message TEXT,
+            claim_count INTEGER, started_at TEXT NOT NULL, finished_at TEXT
+        )""")
 
         db.execute("""CREATE TABLE IF NOT EXISTS question_variants (
             id TEXT PRIMARY KEY, experiment_id TEXT NOT NULL REFERENCES experiments(id),
