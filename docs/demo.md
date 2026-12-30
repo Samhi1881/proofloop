@@ -26,11 +26,11 @@ In a third terminal, from the repository root:
 .\scripts\demo-preflight.ps1
 ```
 
-The preflight checks API health, frontend reachability, target provider configuration, independent-verifier configuration and whether the evidence library has at least one source. It never prints credentials.
+The preflight checks API health, frontend reachability, target provider configuration, a separately configured verifier model, and at least one evidence source. It never prints credentials. By default it exits with an error if any required demo dependency is missing. Use `-AllowIncomplete` only for development diagnostics; a warning result is not recording-ready.
 
 ## 2. Prepare the evidence library
 
-Use a source you are authorised to reproduce. Prefer a short, authoritative source with explicit facts, a publisher, source URL, language and licence. Paste the actual source text into **Evidence explorer** and save it. The application indexes user-provided text; it does not crawl the URL.
+Use a source you are authorised to reproduce. Prefer a short, authoritative source with explicit facts, a publisher, source URL, language and licence. In **Evidence explorer**, use the HTTPS URL ingestion action when the source is a public HTML page; inspect the extracted title, publisher, source URL and passages. The endpoint rejects redirects, non-HTML pages and oversized pages. For material that cannot be fetched as a supported HTML page, paste the source text and enter its provenance metadata. The application does not crawl websites or ingest PDFs.
 
 For a predictable first walkthrough, use an official reference whose text directly answers a simple factual question. Verify the passage is returned by the Evidence explorer search before running the model. Avoid using a source that merely mentions the topic without supporting the exact claim.
 
@@ -40,16 +40,16 @@ For a predictable first walkthrough, use an official reference whose text direct
 2. Open **Check** (or the quick-check panel on the overview).
 3. Ask a factual question covered by the evidence you just indexed.
 4. Start the check and wait for the real target model and verifier calls to finish.
-5. Show the generated answer, latency, verifier model and provider-independence label.
-6. Open **Claim verification**. Select a claim and inspect its exact response quote, retrieved evidence passages, source metadata, rationale and provisional verdict.
+5. Record the experiment ID, question ID and model-run ID returned by the check. Show the generated answer, latency, verifier model and provider-independence label.
+6. Open **Claim verification**. Select a claim and inspect its exact response quote, retrieved evidence passages, source metadata, rationale and provisional verdict. Confirm that the cited passage IDs belong to the retrieved passages.
 
 A verifier verdict is not a human label. A verdict without cited evidence must remain insufficient; a correct-looking answer is not proof that the evidence supports it.
 
 ## 4. Human review and Failure Card
 
-1. Enter a reviewer label and a short rationale.
-2. For each claim, compare the claim with the actual cited passage and choose **CONFIRMED**, **OVERTURNED**, or **UNCLEAR** as appropriate.
-3. Only a human-confirmed contradicted claim should create a Failure Card.
+1. Enter a distinct reviewer label and a specific rationale. The API requires a distinct label for each subsequent reviewer.
+2. For each claim, compare the claim with the actual cited passage and choose **CONFIRMED**, **OVERTURNED**, or **UNCLEAR** as appropriate. Only a verifier CONTRADICTED verdict with linked, cited evidence can be confirmed or overturned.
+3. A first review is not final adjudication. Obtain a second independent reviewer decision; consensus CONFIRMED is required for a Failure Card. If the first two reviewers disagree, a third reviewer must adjudicate.
 4. Open **Failure cards** and inspect the stored original response, claim and evidence trail.
 
 If the live target answer is correct, or no claim is genuinely contradicted by the cited source, do not force a Failure Card. Demonstrate the review path by recording the correct human outcome. Use a separately labelled recorded case only if one exists and its provenance is visible.
@@ -58,9 +58,9 @@ If the live target answer is correct, or no claim is genuinely contradicted by t
 
 For a genuinely confirmed Failure Card:
 
-1. Open the card and request a correction draft.
+1. Open the card and request a correction draft. Inspect the draft text and linked evidence before proceeding.
 2. Inspect the draft and its evidence before accepting it.
-3. Run the retest with the configured separate verifier.
+3. Run the retest with the configured separate verifier. The backend must use the independent verifier credentials/model, not silently fall back to the generation provider.
 4. Show the persisted retest result and model/provider metadata.
 
 A retest marked SUPPORTED is the configured verifier's assessment, not a formal guarantee. Keep the original failure, correction and retest linked in the explanation.
