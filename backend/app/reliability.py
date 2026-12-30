@@ -5,6 +5,7 @@ source passages. It does not pretend to be a multilingual dense retriever.
 """
 import math
 import re
+from difflib import SequenceMatcher
 import sqlite3
 import unicodedata
 from collections import Counter
@@ -54,15 +55,29 @@ def _meaningful_terms(value: str) -> set[str]:
 
 
 def _has_meaningful_overlap(query: str, passage: str) -> bool:
-    """Reject fuzzy-only matches that share no claim-specific vocabulary."""
+    """Require lexical overlap or a close same-script match for a long content word."""
     query_terms = _meaningful_terms(query)
     passage_terms = _meaningful_terms(passage)
     if not query_terms or not passage_terms:
         return False
     overlap = query_terms.intersection(passage_terms)
-    # Two content terms are a useful minimum; one longer term is allowed for
-    # short atomic claims such as "hydration helps".
-    return len(overlap) >= 2 or any(len(term) >= 7 for term in overlap)
+    if len(overlap) >= 2 or any(len(term) >= 7 for term in overlap):
+        return True
+
+    # A single-character omission/substitution in a longer word should still
+    # retrieve the passage. Restrict this to same-script terms of 7+ chars to
+    # avoid broad fuzzy matches on short or unrelated words.
+    for query_term in query_terms:
+        if len(query_term) < 7:
+            continue
+        for passage_term in passage_terms:
+            if len(passage_term) < 7:
+                continue
+            if unicodedata.name(query_term[0], "").split(" ")[0] != unicodedata.name(passage_term[0], "").split(" ")[0]:
+                continue
+            if SequenceMatcher(None, query_term, passage_term).ratio() >= 0.86:
+                return True
+    return False
 
 
 def split_passages(text: str, max_chars: int = 900, overlap_chars: int = 120) -> list[str]:
