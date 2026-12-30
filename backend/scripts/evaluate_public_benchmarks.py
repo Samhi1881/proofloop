@@ -85,6 +85,10 @@ def score_fever(gold_path, prediction_path):
             continue
         actual = str(row["label"]).upper().replace(" ", "_")
         guess = str(prediction.get("predicted_label", "")).upper().replace(" ", "_")
+        if actual == "NOT_ENOUGH_INFO":
+            actual = "NOTENOUGHINFO"
+        if guess == "NOT_ENOUGH_INFO":
+            guess = "NOTENOUGHINFO"
         gold_labels.append(actual)
         predicted_labels.append(guess)
         evidence_sets = row.get("evidence") or []
@@ -181,7 +185,13 @@ def score_halueval(gold_path, prediction_path, task):
             continue
         # The published task-specific files pair a reference answer with a
         # generated hallucinated answer. Score the two judgements separately.
-        for field, expected in (("right_answer", "NO"), ("hallucinated_answer", "YES")):
+        answer_fields = {"qa": ("right_answer", "hallucinated_answer"),
+                         "dialogue": ("right_response", "hallucinated_response"),
+                         "summarization": ("right_summary", "hallucinated_summary")}
+        fields = answer_fields.get(task)
+        if not fields:
+            raise ValueError("HaluEval --task must be qa, dialogue or summarization.")
+        for field, expected in ((fields[0], "NO"), (fields[1], "YES")):
             if field not in row:
                 continue
             actual_prediction = str(prediction.get(field + "_hallucination", "")).upper()
