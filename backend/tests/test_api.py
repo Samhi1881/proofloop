@@ -773,6 +773,7 @@ def test_quick_check_persists_run_provenance(tmp_path, monkeypatch):
         assert provenance[0]["model"] == "test-model"
 
 def test_failed_model_call_keeps_run_and_provenance(tmp_path, monkeypatch):
+    import hashlib
     from fastapi import HTTPException
 
     monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "failed-run-provenance.db")
