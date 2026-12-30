@@ -15,6 +15,7 @@ import httpx
 from html.parser import HTMLParser
 from . import reliability, advanced_retrieval, evidence_signals
 from .language_analysis import analyze_text
+from scripts.evaluate_retrieval import build_database as build_retrieval_benchmark_db, evaluate as evaluate_retrieval_benchmark, QUERIES as RETRIEVAL_BENCHMARK_QUERIES
 from .main import connection, chat_completion, require_provider, provider_name, API_KEY, BASE_URL, API_MODE
 
 router = APIRouter(prefix="/api/v1", tags=["reliability"])
@@ -602,6 +603,22 @@ def export_adjudicated_verification_dataset():
             "Reviewer labels are self-reported metadata, not authenticated identities; independently validate annotators before calling this an external human benchmark."
         ]
     }
+
+@router.get("/evaluations/retrieval-regression")
+def retrieval_regression_metrics(k: int = 5):
+    """Return transparent metrics for the small hand-labelled retrieval regression fixture."""
+    if k < 1 or k > 20:
+        raise HTTPException(status_code=422, detail="k must be between 1 and 20.")
+    result = evaluate_retrieval_benchmark(
+        build_retrieval_benchmark_db(), RETRIEVAL_BENCHMARK_QUERIES, k
+    )
+    return {
+        **result,
+        "benchmark_type": "small hand-labelled retrieval regression fixture",
+        "warning": "This is a small regression smoke benchmark, not a held-out or production multilingual retrieval benchmark.",
+        "k": k,
+    }
+
 
 @router.get("/evaluations/annotation-agreement")
 def annotation_agreement(experiment_id: str | None = None):
