@@ -316,6 +316,41 @@ def evidence_search(q: str, limit: int = 5, language: str | None = None):
 
 @router.post("/model-runs/{run_id}/verify", status_code=201)
 async def verify_run(run_id: str):
+    with connection() as db:
+        run = db.execute("SELECT * FROM model_runs WHERE id=? AND status='SUCCEEDED'", (run_id,)).fetchone()
+        if run is None:
+            raise HTTPException(status_code=404, detail="Successful model run not found.")
+        verifier_model = os.getenv("PROOFLOOP_VERIFIER_MODEL") or run["model"]
+        verifier_provider = os.getenv("PROOFLOOP_VERIFIER_PROVIDER", "openrouter") if os.getenv("PROOFLOOP_VERIFIER_MODEL") else provider_name()
+        independent = bool(os.getenv("PROOFLOOP_VERIFIER_API_KEY") and os.getenv("PROOFLOOP_VERIFIER_BASE_URL") and os.getenv("PROOFLOOP_VERIFIER_MODEL"))
+        attempt_id = "VAT-" + uuid4().hex[:10].upper()
+        started_at = now()
+        db.execute("""INSERT INTO verification_attempts
+            (id,run_id,status,verifier_provider,verifier_model,independent,started_at)
+            VALUES (?,?,?,?,?,?,?)""",
+            (attempt_id,run_id,"RUNNING",verifier_provider,verifier_model,int(independent),started_at))
+    try:
+        result = await _verify_run_impl(run_id)
+    except HTTPException as exc:
+        with connection() as db:
+            db.execute("""UPDATE verification_attempts SET status='FAILED',error_code=?,
+                error_message=?,finished_at=? WHERE id=?""",
+                (str(exc.status_code),str(exc.detail)[:500],now(),attempt_id))
+        raise
+    except Exception:
+        with connection() as db:
+            db.execute("""UPDATE verification_attempts SET status='FAILED',error_code='INTERNAL_ERROR',
+                error_message='Verification failed unexpectedly; inspect server logs.',finished_at=? WHERE id=?""",
+                (now(),attempt_id))
+        raise
+    with connection() as db:
+        db.execute("""UPDATE verification_attempts SET status='SUCCEEDED',claim_count=?,finished_at=?
+            WHERE id=?""",(result.get("claim_count",0),now(),attempt_id))
+    result["verification_attempt_id"] = attempt_id
+    return result
+
+
+async def _verify_run_impl(run_id: str):
     with connection() as db: run = db.execute("SELECT * FROM model_runs WHERE id=? AND status='SUCCEEDED'", (run_id,)).fetchone()
     if run is None: raise HTTPException(status_code=404, detail="Successful model run not found.")
     extraction_model = run["model"]
