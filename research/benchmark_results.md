@@ -1,6 +1,6 @@
 # Benchmark and validation results
 
-**Factuality benchmark status: NOT RUN.** No public dataset benchmark, held-out human-labelled evaluation, retrieval relevance benchmark, baseline comparison or ablation has been executed. No model API credentials were configured during repository CI.
+**Public benchmark scoring harness: IMPLEMENTED; benchmark runs: NOT RUN.** The repository now includes an offline scorer for official FEVER, RAGTruth and HaluEval files plus a documented prediction contract and fair-comparison protocol. No ProofLoop predictions have yet been generated and scored on these datasets. No public benchmark score, held-out ProofLoop evaluation, baseline comparison or ablation result is claimed. No model API credentials were configured during repository CI.
 
 ## Automated software validation
 
@@ -27,6 +27,19 @@ The API endpoint `GET /api/v1/experiments/{experiment_id}/evaluation` calculates
 - UNCLEAR and INSUFFICIENT_EVIDENCE human decisions are excluded.
 
 This is an in-sample descriptive measure. It is not a held-out benchmark, a statistical significance claim or evidence of generalisation.
+
+## Public benchmark implementation status
+
+| Item | Status | Notes |
+|---|---|---|
+| FEVER scorer | Implemented, not run | Verdict metrics, complete evidence-set accuracy and FEVER score |
+| RAGTruth scorer | Implemented, not run | Character-span and response-level hallucination metrics |
+| HaluEval scorer | Implemented, not run | Paired correct/hallucinated answer decisions for QA, dialogue and summarization |
+| FEVEROUS | Not implemented | Table-cell evidence adapter remains future work |
+| ProofLoop prediction export | Not yet connected | Current scorer consumes stable-ID JSONL predictions; live pipeline export and benchmark inference still need implementation/execution |
+| Public benchmark results | NOT RUN | No scores should be displayed as measured results |
+
+Protocol: [public benchmark protocol](public_benchmark_protocol.md). Downloaded benchmark data and predictions are excluded from Git.
 
 ## Required next experiments
 
