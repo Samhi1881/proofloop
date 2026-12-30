@@ -108,6 +108,10 @@ def test_quick_check_persists_target_response_and_evidence_verification(tmp_path
     monkeypatch.setattr(main, "API_KEY", "test-provider-key")
     monkeypatch.setattr(main, "DEFAULT_MODEL", "sarvam-105b")
     monkeypatch.setattr(main, "IS_SARVAM", True)
+    # This test covers same-model fallback; isolate it from local verifier credentials.
+    monkeypatch.delenv("PROOFLOOP_VERIFIER_API_KEY", raising=False)
+    monkeypatch.delenv("PROOFLOOP_VERIFIER_BASE_URL", raising=False)
+    monkeypatch.delenv("PROOFLOOP_VERIFIER_MODEL", raising=False)
     passage_id = None
     calls = []
 
