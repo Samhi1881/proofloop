@@ -149,7 +149,8 @@ def score_ragtruth(gold_path, prediction_path):
             missing.append(key)
             continue
         gold_spans = [item for item in (row.get("labels") or [])
-                      if isinstance(item, dict) and "start" in item and "end" in item]
+                      if isinstance(item, dict) and "start" in item and "end" in item
+                      and not item.get("implicit_true", False)]
         predicted_spans = prediction.get("predicted_spans") or []
         gold_chars = span_token_set(gold_spans)
         predicted_chars = span_token_set(predicted_spans)
