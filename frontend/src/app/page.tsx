@@ -72,6 +72,7 @@ export default function Home() {
   const [reviewNotes, setReviewNotes] = useState('');
   const [languageReviewerLabel, setLanguageReviewerLabel] = useState('');
   const [languageReviewerNotes, setLanguageReviewerNotes] = useState('');
+  const [languageCorrectedText, setLanguageCorrectedText] = useState('');
 
   useEffect(() => {
     setPortalReady(true);
@@ -179,20 +180,25 @@ export default function Home() {
     finally { setBusy(false); }
   }
 
-  async function reviewVariant(variant: typeof matrixVariants[number], decision: string) {
+  async function reviewVariant(variant: typeof matrixVariants[number], decision: string, correctedText = '') {
     if (languageReviewerLabel.trim().length < 2 || languageReviewerNotes.trim().length < 12) {
       setNotice('Enter a distinct reviewer label and a rationale of at least 12 characters before reviewing a language variant.');
+      return;
+    }
+    if (decision === 'WRONG_TRANSLATION' && correctedText.trim().length < 2) {
+      setNotice('Provide corrected wording before marking a variant as a wrong translation.');
       return;
     }
     setBusy(true);
     try {
       const response = await fetch(`${API_BASE_URL}/api/v1/experiments/${variant.experiment_id}/matrix/${variant.id}/review`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ decision, reviewer_id: languageReviewerLabel.trim(), reviewer_notes: languageReviewerNotes.trim() }),
+        body: JSON.stringify({ decision, reviewer_id: languageReviewerLabel.trim(), reviewer_notes: languageReviewerNotes.trim(), ...(decision === 'WRONG_TRANSLATION' ? { corrected_text: correctedText.trim() } : {}) }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Variant review failed');
-      setMatrixVariants(current => current.map(item => item.id === variant.id ? { ...item, semantic_equivalence_status: data.semantic_equivalence_status } : item));
+      setMatrixVariants(current => current.map(item => item.id === variant.id ? { ...item, semantic_equivalence_status: data.semantic_equivalence_status, question_text: data.corrected_text || item.question_text } : item));
+      if (decision === 'WRONG_TRANSLATION') setLanguageCorrectedText('');
       setNotice(`Variant review saved: ${decision.replaceAll('_', ' ').toLowerCase()}.`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Variant review failed.');
@@ -420,8 +426,9 @@ export default function Home() {
               <label className="text-xs text-slate-300">Reviewer label<input value={languageReviewerLabel} onChange={e=>setLanguageReviewerLabel(e.target.value)} maxLength={120} placeholder="Your distinct reviewer handle" className="mt-2 w-full rounded-lg border border-white/10 bg-[#0b1828] px-3 py-2.5 text-xs text-slate-100 outline-none focus:border-blue-300/50"/></label>
               <label className="text-xs text-slate-300">Review rationale<textarea value={languageReviewerNotes} onChange={e=>setLanguageReviewerNotes(e.target.value)} maxLength={2000} rows={2} placeholder="Explain whether entities, negation, dates and meaning are preserved…" className="mt-2 w-full resize-y rounded-lg border border-white/10 bg-[#0b1828] px-3 py-2.5 text-xs text-slate-100 outline-none focus:border-blue-300/50"/></label>
             </div>
-            <p className="mt-2 text-[10px] text-slate-500">A distinct reviewer label and a meaningful rationale (at least 12 characters) are required for every decision.</p>
-            {matrixVariants.length===0 ? <div className="mt-6 rounded-xl border border-dashed border-white/10 p-8 text-center"><Globe2 className="mx-auto text-slate-500" size={24}/><p className="mt-3 text-sm">No language variants available</p><p className="mt-1 text-xs text-slate-500">Generate a batch above using an approved source question.</p></div> : matrixVariants.map(variant => <article key={variant.id} className="mt-3 rounded-xl border border-white/[.07] bg-[#0b1828] p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="text-sm font-semibold">{variant.language_name} · {variant.writing_format.replaceAll('_',' ')}</h4><p className="mt-1 text-[10px] text-slate-500">{variant.language_code} · {variant.id}</p></div><span className="rounded-md bg-amber-400/10 px-2 py-1 text-[10px] text-amber-200">{variant.semantic_equivalence_status.replaceAll('_',' ')}</span></div><div className="mt-4 grid gap-2 md:grid-cols-2"><div className="rounded-lg border border-white/[.06] p-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Approved source</p><p className="mt-2 text-xs leading-5 text-slate-300">{approvedQuestions.find(q=>q.id===variant.source_question_id)?.question_text ?? 'Source question not loaded'}</p></div><div className="rounded-lg border border-blue-300/10 bg-blue-300/[.03] p-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-blue-200">Generated variant</p><p className="mt-2 text-xs leading-5 text-slate-200">{variant.question_text}</p></div></div>{variant.semantic_equivalence_status==='PENDING_HUMAN_REVIEW' && <div className="mt-3 flex flex-wrap gap-2"><button disabled={busy} onClick={()=>reviewVariant(variant,'APPROVED')} className="rounded-lg bg-teal-400/15 px-3 py-2 text-xs text-teal-200 disabled:opacity-40">Meaning preserved</button><button disabled={busy} onClick={()=>reviewVariant(variant,'REJECTED')} className="rounded-lg border border-rose-400/20 px-3 py-2 text-xs text-rose-200 disabled:opacity-40">Not equivalent</button><button disabled={busy} onClick={()=>reviewVariant(variant,'UNCLEAR')} className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 disabled:opacity-40">Unclear</button></div>}</article>)}
+            <label className="mt-3 block text-xs text-slate-300">Corrected wording (required only for Wrong translation)<textarea value={languageCorrectedText} onChange={e=>setLanguageCorrectedText(e.target.value)} maxLength={4000} rows={2} placeholder="Enter a meaning-preserving correction for the selected variant…" className="mt-2 w-full resize-y rounded-lg border border-white/10 bg-[#0b1828] px-3 py-2.5 text-xs text-slate-100 outline-none focus:border-blue-300/50"/></label>
+            <p className="mt-2 text-[10px] text-slate-500">A distinct reviewer label and a meaningful rationale (at least 12 characters) are required for every decision. Wrong-translation decisions also require corrected wording.</p>
+            {matrixVariants.length===0 ? <div className="mt-6 rounded-xl border border-dashed border-white/10 p-8 text-center"><Globe2 className="mx-auto text-slate-500" size={24}/><p className="mt-3 text-sm">No language variants available</p><p className="mt-1 text-xs text-slate-500">Generate a batch above using an approved source question.</p></div> : matrixVariants.map(variant => <article key={variant.id} className="mt-3 rounded-xl border border-white/[.07] bg-[#0b1828] p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="text-sm font-semibold">{variant.language_name} · {variant.writing_format.replaceAll('_',' ')}</h4><p className="mt-1 text-[10px] text-slate-500">{variant.language_code} · {variant.id}</p></div><span className="rounded-md bg-amber-400/10 px-2 py-1 text-[10px] text-amber-200">{variant.semantic_equivalence_status.replaceAll('_',' ')}</span></div><div className="mt-4 grid gap-2 md:grid-cols-2"><div className="rounded-lg border border-white/[.06] p-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Approved source</p><p className="mt-2 text-xs leading-5 text-slate-300">{approvedQuestions.find(q=>q.id===variant.source_question_id)?.question_text ?? 'Source question not loaded'}</p></div><div className="rounded-lg border border-blue-300/10 bg-blue-300/[.03] p-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-blue-200">Generated variant</p><p className="mt-2 text-xs leading-5 text-slate-200">{variant.question_text}</p></div></div>{variant.semantic_equivalence_status==='PENDING_HUMAN_REVIEW' && <div className="mt-3 flex flex-wrap gap-2"><button disabled={busy} onClick={()=>reviewVariant(variant,'APPROVED')} className="rounded-lg bg-teal-400/15 px-3 py-2 text-xs text-teal-200 disabled:opacity-40">Meaning preserved</button><button disabled={busy} onClick={()=>reviewVariant(variant,'REJECTED')} className="rounded-lg border border-rose-400/20 px-3 py-2 text-xs text-rose-200 disabled:opacity-40">Not equivalent</button><button disabled={busy} onClick={()=>reviewVariant(variant,'UNCLEAR')} className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 disabled:opacity-40">Unclear</button><button disabled={busy || languageCorrectedText.trim().length<2} onClick={()=>reviewVariant(variant,'WRONG_TRANSLATION',languageCorrectedText)} className="rounded-lg border border-amber-300/20 px-3 py-2 text-xs text-amber-200 disabled:opacity-40">Wrong translation + save correction</button></div>}</article>)}
           </section>
         </div>}
         {persona === 'farah' && <div className="space-y-6">
