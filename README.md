@@ -91,6 +91,7 @@ Detailed instructions: [docs/setup.md](docs/setup.md). Presenter walkthrough: [d
 - [Ablation plan](research/ablation_study.md)
 - [Indic language analysis](research/indic_language_analysis.md)
 - [Public benchmark protocol and scoring harness](research/public_benchmark_protocol.md)
+- [Official dataset downloader](backend/scripts/download_public_benchmarks.py)
 - [Benchmark results and NOT RUN register](research/benchmark_results.md)
 - [Security and privacy posture](docs/security.md)
 - [Submission framework](docs/submission-framework.md)
