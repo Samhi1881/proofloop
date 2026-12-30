@@ -350,6 +350,40 @@ export default function Home() {
     { label: 'Confirmed failures', value: String(failureCards.length), note: 'Human-confirmed only', icon: ShieldAlert },
   ];
 
+  function exportEvaluationData(format: 'json' | 'csv') {
+    const rows = evaluations.map(item => ({
+      experiment_id: item.experiment_id,
+      experiment_name: experiments.find(e => e.id === item.experiment_id)?.name ?? item.experiment_id,
+      status: item.status,
+      sample_size: item.sample_size,
+      precision: item.metrics.precision,
+      recall: item.metrics.recall,
+      f1: item.metrics.f1,
+      accuracy: item.metrics.accuracy,
+      true_positive: item.denominators.tp,
+      false_positive: item.denominators.fp,
+      true_negative: item.denominators.tn,
+      false_negative: item.denominators.fn,
+      metric_scope: 'human-adjudicated in-sample descriptive; not a held-out benchmark',
+    }));
+    const content = format === 'json'
+      ? JSON.stringify({ exported_at: new Date().toISOString(), scope: 'human-adjudicated in-sample descriptive metrics', items: rows }, null, 2)
+      : [Object.keys(rows[0] ?? { experiment_id: '', experiment_name: '', status: '', sample_size: '', precision: '', recall: '', f1: '', accuracy: '', true_positive: '', false_positive: '', true_negative: '', false_negative: '', metric_scope: '' }).join(','), ...rows.map(row => Object.values(row).map(value => {
+          const raw = value === null || value === undefined ? '' : String(value);
+          return '"' + raw.replaceAll('"', '""') + '"';
+        }).join(','))].join('\\n');
+    const blob = new Blob([content], { type: format === 'json' ? 'application/json' : 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'proofloop-human-evaluation.' + format;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    setNotice('Evaluation ' + format.toUpperCase() + ' export prepared. Values are human-adjudicated in-sample metrics, not public benchmark results.');
+  }
+
   async function startExperiment() {
     if (!experimentName.trim()) { setNotice('Enter an experiment name to continue.'); return; }
     setNotice('Saving experiment…');
@@ -450,6 +484,10 @@ export default function Home() {
           <section className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6">
             <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold">Language & evidence-type performance</h3><p className="mt-1 text-xs text-slate-400">Breakdowns use only consensus or third-reviewer adjudicated cases. Evidence type is used instead of attributing multi-source claims to every source.</p></div><span className="text-[10px] text-violet-200">Human-labelled · descriptive</span></div>
             {(() => { const base=calibrationCases.filter(item=>["CONTRADICTED","INSUFFICIENT_EVIDENCE"].includes(item.gold_verdict)&&["CONTRADICTED","INSUFFICIENT_EVIDENCE"].includes(item.predicted_verdict)); const groups=(field:"language"|"evidence_type")=>{const map=new Map<string,typeof base>();base.forEach(item=>{const raw=field==="language"?(item.language||"Unknown"):(item.evidence_type||"Unknown");const values=field==="evidence_type"?raw.split(",").map(v=>v.trim()).filter(Boolean):[raw.trim()||"Unknown"];values.forEach(value=>map.set(value,[...(map.get(value)||[]),item]));});return Array.from(map.entries()).map(([name,items])=>{const tp=items.filter(item=>item.predicted_verdict==="CONTRADICTED"&&item.gold_verdict==="CONTRADICTED").length;const fp=items.filter(item=>item.predicted_verdict==="CONTRADICTED"&&item.gold_verdict==="INSUFFICIENT_EVIDENCE").length;const fn=items.filter(item=>item.predicted_verdict==="INSUFFICIENT_EVIDENCE"&&item.gold_verdict==="CONTRADICTED").length;const tn=items.length-tp-fp-fn;const precision=tp+fp?tp/(tp+fp):null;const recall=tp+fn?tp/(tp+fn):null;const f1=precision!==null&&recall!==null&&precision+recall?2*precision*recall/(precision+recall):null;return {name,count:items.length,accuracy:(tp+tn)/items.length,precision,recall,f1};}).sort((a,b)=>b.count-a.count);}; const render=(heading:string,rows:ReturnType<typeof groups>)=><div className="mt-4"><h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">{heading}</h4>{rows.length===0?<p className="rounded-lg border border-white/[.06] p-3 text-xs text-slate-500">No adjudicated samples available.</p>:<div className="overflow-x-auto"><table className="w-full min-w-[520px] text-left text-[11px]"><thead className="text-slate-500"><tr><th className="p-2">Group</th><th className="p-2">Samples</th><th className="p-2">Accuracy</th><th className="p-2">Precision</th><th className="p-2">Recall</th><th className="p-2">F1</th></tr></thead><tbody>{rows.map(row=><tr key={row.name} className="border-t border-white/[.06]"><td className="p-2 text-slate-200">{row.name}</td><td className="p-2 tabular-nums">{row.count}</td><td className="p-2 tabular-nums">{row.count<5?"—":(row.accuracy*100).toFixed(1)+"%"}</td><td className="p-2 tabular-nums">{row.count<5||row.precision===null?"—":(row.precision*100).toFixed(1)+"%"}</td><td className="p-2 tabular-nums">{row.count<5||row.recall===null?"—":(row.recall*100).toFixed(1)+"%"}</td><td className="p-2 tabular-nums">{row.count<5||row.f1===null?"—":(row.f1*100).toFixed(1)+"%"}</td></tr>)}</tbody></table></div>}</div>; return <>{render("By language",groups("language"))}{render("By evidence-source type",groups("evidence_type"))}<p className="mt-3 text-[10px] leading-4 text-slate-500">Groups with fewer than 5 samples show counts but suppress performance scores. Multi-type cases contribute to each listed evidence type; therefore evidence-type sample counts can overlap. This is not a source-level causal attribution.</p></>; })()}
+          </section>
+          <section className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">Experiment comparison and exports</h3><p className="mt-1 text-xs text-slate-400">Compare persisted human-adjudicated metrics across experiments. Export the same displayed records for offline analysis.</p></div><div className="flex gap-2"><button disabled={!evaluations.length} onClick={() => exportEvaluationData('csv')} className="rounded-lg border border-white/10 px-3 py-2 text-[11px] font-medium text-slate-200 disabled:opacity-40">Export CSV</button><button disabled={!evaluations.length} onClick={() => exportEvaluationData('json')} className="rounded-lg border border-white/10 px-3 py-2 text-[11px] font-medium text-slate-200 disabled:opacity-40">Export JSON</button></div></div>
+            {evaluations.length < 2 ? <p className="mt-4 text-xs text-slate-500">Create and review at least two experiments to compare their measured metrics. No values are fabricated.</p> : <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[680px] text-left text-xs"><thead className="text-[10px] uppercase tracking-wider text-slate-500"><tr><th className="p-2">Experiment</th><th className="p-2">N</th><th className="p-2">Precision</th><th className="p-2">Recall</th><th className="p-2">F1</th><th className="p-2">Accuracy</th></tr></thead><tbody>{evaluations.map(item=><tr key={item.experiment_id} className="border-t border-white/[.06]"><td className="p-2"><div className="font-medium text-slate-200">{experiments.find(e=>e.id===item.experiment_id)?.name ?? item.experiment_id}</div><div className="text-[9px] text-slate-500">{item.experiment_id}</div></td><td className="p-2 tabular-nums">{item.sample_size}</td>{[item.metrics.precision,item.metrics.recall,item.metrics.f1,item.metrics.accuracy].map((value,index)=><td key={index} className="p-2 tabular-nums">{value===null?'—':(value*100).toFixed(1)+'%'}</td>)}</tr>)}</tbody></table><p className="mt-3 text-[10px] text-amber-200">Compare only runs with compatible datasets, labels and evaluation protocols. These are in-sample descriptive results.</p></div>}
           </section>
           <section className="rounded-2xl border border-white/[.08] bg-[#101e30] p-6"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold">Human-adjudicated evaluation</h3><p className="mt-1 text-xs text-slate-400">Metrics use only claims with a human CONFIRMED or OVERTURNED decision. No labels means no score.</p></div><span className="text-[10px] text-violet-200">In-sample · descriptive</span></div>
             {evaluations.length===0 ? <p className="mt-5 text-xs text-slate-500">No experiment evaluation records available.</p> : evaluations.map(item=><article key={item.experiment_id} className="mt-4 rounded-xl border border-white/[.07] bg-[#0b1828] p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-xs font-semibold">{experiments.find(e=>e.id===item.experiment_id)?.name ?? item.experiment_id}</p><p className="mt-1 text-[10px] text-slate-500">{item.experiment_id} · {item.sample_size} human-labelled claims</p></div><span className={item.status==='MEASURED'?'text-[10px] text-teal-200':'text-[10px] text-amber-200'}>{item.status.replaceAll('_',' ')}</span></div>
