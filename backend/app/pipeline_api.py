@@ -490,7 +490,7 @@ def export_adjudicated_verification_dataset():
     """Export only consensus or third-party-adjudicated, reasoned human labels."""
     with connection() as db:
         verifications = db.execute("""
-            SELECT v.id AS verification_id, v.verdict AS predicted_verdict, v.status,
+            SELECT v.id AS verification_id, v.verdict AS predicted_verdict, v.confidence, v.status,
                 c.id AS claim_id, c.claim_text, c.language, q.language_profile,
                 r.response,
                 COALESCE((
@@ -582,6 +582,7 @@ def export_adjudicated_verification_dataset():
             "evidence": row["evidence_text"],
             "gold_verdict": gold,
             "predicted_verdict": row["predicted_verdict"],
+            "confidence": row["confidence"],
             "evidence_cited": row["source_ids"] != "NO_CITED_SOURCE",
             "language": row["language"] if row["language"] and row["language"] != "unknown" else row["language_profile"],
             "evidence_type": row["evidence_types"],
