@@ -1,3 +1,4 @@
+import hashlib
 import json
 import ipaddress
 import socket
@@ -172,6 +173,16 @@ async def create_quick_check(payload: QuickCheckCreate):
             (id,name,language_profile,target_provider,target_model,question_count,repetitions,status,created_at)
             VALUES (?,?,?,?,?,?,?,?,?)""",
             (experiment_id, "Quick check", payload.language, provider_name(), model, 1, 1, "CONFIGURED", timestamp))
+        db.execute("""INSERT INTO experiment_provenance
+            (experiment_id,schema_version,provider,model,api_mode,endpoint_host,verifier_provider,
+             verifier_model,verifier_configured,retrieval_method,prompt_version,software_commit,created_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (experiment_id,1,provider_name(),model,API_MODE,urlsplit(BASE_URL).hostname,
+             os.getenv("PROOFLOOP_VERIFIER_PROVIDER","openrouter") if os.getenv("PROOFLOOP_VERIFIER_MODEL") else None,
+             os.getenv("PROOFLOOP_VERIFIER_MODEL") or None,
+             int(bool(os.getenv("PROOFLOOP_VERIFIER_API_KEY") and os.getenv("PROOFLOOP_VERIFIER_MODEL") and os.getenv("PROOFLOOP_VERIFIER_BASE_URL"))),
+             os.getenv("PROOFLOOP_RETRIEVAL_METHOD","bm25"),os.getenv("PROOFLOOP_PROMPT_VERSION","unspecified"),
+             os.getenv("PROOFLOOP_GIT_COMMIT") or None,timestamp))
         db.execute("""INSERT INTO questions
             (id,experiment_id,question_text,language_profile,challenge_type,difficulty,expected_answer,status,created_at)
             VALUES (?,?,?,?,?,?,?,?,?)""",
@@ -195,6 +206,16 @@ async def create_quick_check(payload: QuickCheckCreate):
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (run_id,experiment_id,question_id,1,provider_name(),model,payload.question,answer,latency,
              usage.get("prompt_tokens"),usage.get("completion_tokens"),"SUCCEEDED",None,now()))
+        db.execute("""INSERT INTO run_provenance
+            (run_id,prompt_sha256,temperature,provider,model,api_mode,endpoint_host,
+             verifier_provider,verifier_model,retrieval_method,software_commit,recorded_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (run_id,hashlib.sha256(payload.question.encode("utf-8")).hexdigest(),0.2,
+             provider_name(),model,API_MODE,urlsplit(BASE_URL).hostname,
+             os.getenv("PROOFLOOP_VERIFIER_PROVIDER","openrouter") if os.getenv("PROOFLOOP_VERIFIER_MODEL") else None,
+             os.getenv("PROOFLOOP_VERIFIER_MODEL") or None,
+             os.getenv("PROOFLOOP_RETRIEVAL_METHOD","bm25"),
+             os.getenv("PROOFLOOP_GIT_COMMIT") or None,now()))
         db.execute("UPDATE experiments SET status='MODEL_RUNS_COMPLETE' WHERE id=?",(experiment_id,))
     verification = await verify_run(run_id)
     return {"experiment_id":experiment_id,"question_id":question_id,"run_id":run_id,
