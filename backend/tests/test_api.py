@@ -859,3 +859,78 @@ def test_verifier_failure_is_persisted_separately_from_model_run(tmp_path, monke
         assert attempts[0]["independent"] == 1
         assert attempts[0]["error_code"] == "502"
         assert "verifier-secret" not in exported.text
+
+
+
+def test_verification_with_no_claims_is_not_reported_as_human_review_ready(tmp_path, monkeypatch):
+    from app import pipeline_api
+
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "no-claims-verification.db")
+    monkeypatch.setattr(main, "API_KEY", "test-key")
+    monkeypatch.setattr(main, "DEFAULT_MODEL", "target-model")
+    monkeypatch.delenv("PROOFLOOP_VERIFIER_API_KEY", raising=False)
+    monkeypatch.delenv("PROOFLOOP_VERIFIER_BASE_URL", raising=False)
+    monkeypatch.delenv("PROOFLOOP_VERIFIER_MODEL", raising=False)
+
+    async def no_claims(messages, model, temperature=0.2, **kwargs):
+        return '{"claims":[]}', {}
+
+    monkeypatch.setattr(pipeline_api, "chat_completion", no_claims)
+    with TestClient(main.app) as client:
+        experiment = client.post("/api/v1/experiments", json={"name": "No claims outcome"}).json()
+        with main.connection() as db:
+            db.execute(
+                "INSERT INTO questions (id,experiment_id,question_text,language_profile,challenge_type,difficulty,expected_answer,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                ("Q-NOCLAIMS", experiment["id"], "What is being claimed here?", "English", "factual", "easy", "", "APPROVED", "2026-12-30T00:00:00Z")
+            )
+            db.execute(
+                "INSERT INTO model_runs (id,experiment_id,question_id,repetition,provider,model,prompt,response,latency_ms,prompt_tokens,completion_tokens,status,error_code,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("RUN-NOCLAIMS", experiment["id"], "Q-NOCLAIMS", 1, "mock", "target-model", "question", "A response with no checkable factual claims.", 1, 1, 1, "SUCCEEDED", None, "2026-12-30T00:00:00Z")
+            )
+        response = client.post("/api/v1/model-runs/RUN-NOCLAIMS/verify")
+        assert response.status_code == 201
+        payload = response.json()
+        assert payload["status"] == "NO_CLAIMS"
+        assert payload["verifier_invoked"] is False
+        assert payload["verifier_call_count"] == 0
+        exported = client.get(f"/api/v1/experiments/{experiment['id']}/export").json()
+        attempt = exported["verification_attempts"][0]
+        assert attempt["status"] == "NO_CLAIMS"
+        assert attempt["claim_count"] == 0
+
+
+def test_verification_without_matching_evidence_is_not_reported_as_verified(tmp_path, monkeypatch):
+    from app import pipeline_api
+
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "no-evidence-verification.db")
+    monkeypatch.setattr(main, "API_KEY", "test-key")
+    monkeypatch.setattr(main, "DEFAULT_MODEL", "target-model")
+    monkeypatch.delenv("PROOFLOOP_VERIFIER_API_KEY", raising=False)
+    monkeypatch.delenv("PROOFLOOP_VERIFIER_BASE_URL", raising=False)
+    monkeypatch.delenv("PROOFLOOP_VERIFIER_MODEL", raising=False)
+
+    async def one_claim(messages, model, temperature=0.2, **kwargs):
+        return '{"claims":[{"claim_text":"The Moon is made of green cheese.","language":"English"}]}', {}
+
+    monkeypatch.setattr(pipeline_api, "chat_completion", one_claim)
+    with TestClient(main.app) as client:
+        experiment = client.post("/api/v1/experiments", json={"name": "No evidence outcome"}).json()
+        with main.connection() as db:
+            db.execute(
+                "INSERT INTO questions (id,experiment_id,question_text,language_profile,challenge_type,difficulty,expected_answer,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                ("Q-NOEVIDENCE", experiment["id"], "What is the Moon made of?", "English", "factual", "easy", "", "APPROVED", "2026-12-30T00:00:00Z")
+            )
+            db.execute(
+                "INSERT INTO model_runs (id,experiment_id,question_id,repetition,provider,model,prompt,response,latency_ms,prompt_tokens,completion_tokens,status,error_code,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("RUN-NOEVIDENCE", experiment["id"], "Q-NOEVIDENCE", 1, "mock", "target-model", "question", "The Moon is made of green cheese.", 1, 1, 1, "SUCCEEDED", None, "2026-12-30T00:00:00Z")
+            )
+        response = client.post("/api/v1/model-runs/RUN-NOEVIDENCE/verify")
+        assert response.status_code == 201
+        payload = response.json()
+        assert payload["status"] == "NO_EVIDENCE"
+        assert payload["verifier_invoked"] is False
+        assert payload["verifier_call_count"] == 0
+        assert payload["claim_count"] == 1
+        assert payload["claims"][0]["verdict"] == "INSUFFICIENT_EVIDENCE"
+        exported = client.get(f"/api/v1/experiments/{experiment['id']}/export").json()
+        assert exported["verification_attempts"][0]["status"] == "NO_EVIDENCE"
