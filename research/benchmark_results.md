@@ -32,10 +32,10 @@ This is an in-sample descriptive measure. It is not a held-out benchmark, a stat
 
 | Item | Status | Notes |
 |---|---|---|
-| FEVER scorer | Implemented, not run | Verdict metrics, complete evidence-set accuracy and FEVER score; paper_dev is a development split |
+| FEVER scorer | Implemented, not run | Verdict metrics, complete evidence-set accuracy and FEVER score; shared_task_dev (19,998 claims) is the primary labelled development split |
 | RAGTruth scorer | Implemented, not run | Character-span and response-level metrics; official train/test filtering supported |
 | HaluEval scorer | Implemented, not run | Paired correct/hallucinated answer decisions for QA, dialogue and summarization |
-| Official dataset downloader | Implemented, not run | Fetches FEVER paper_dev, RAGTruth response/source files and HaluEval QA; records SHA-256 manifest |\n| FEVEROUS | Not implemented | Table-cell evidence adapter remains future work |
+| Official dataset downloader | Implemented, not run | Fetches FEVER shared_task_dev and paper_dev, optional FEVER Wikipedia corpus, RAGTruth response/source files and HaluEval QA; records SHA-256 manifest |\n| FEVEROUS | Not implemented | Table-cell evidence adapter remains future work |
 | ProofLoop prediction export | Not yet connected | Current scorer consumes stable-ID JSONL predictions; live pipeline export and benchmark inference still need implementation/execution |
 | Public benchmark results | NOT RUN | No scores should be displayed as measured results |
 
