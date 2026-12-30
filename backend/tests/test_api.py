@@ -783,7 +783,7 @@ def test_failed_model_call_keeps_run_and_provenance(tmp_path, monkeypatch):
         raise HTTPException(status_code=504, detail="Model provider timed out.")
     monkeypatch.setattr(main, "chat_completion", failing_completion)
     with TestClient(main.app) as client:
-        experiment = client.post("/api/v1/experiments", json={"name": "Failed run provenance"}).json()
+        experiment = client.post("/api/v1/experiments", json={"name": "Failed run provenance", "repetitions": 1}).json()
         with main.connection() as db:
             db.execute(
                 "INSERT INTO questions (id,experiment_id,question_text,language_profile,challenge_type,difficulty,expected_answer,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
