@@ -812,9 +812,17 @@ def test_verifier_failure_is_persisted_separately_from_model_run(tmp_path, monke
     monkeypatch.setenv("PROOFLOOP_VERIFIER_API_KEY", "verifier-secret")
     monkeypatch.setenv("PROOFLOOP_VERIFIER_BASE_URL", "https://verifier.example/v1")
     monkeypatch.setenv("PROOFLOOP_VERIFIER_MODEL", "verifier-model")
-    async def failing_verifier(messages, model, temperature=0.0, **kwargs):
+    calls = []
+
+    async def fail_only_independent_verifier(messages, model, temperature=0.0, **kwargs):
+        calls.append({"model": model, "kwargs": kwargs})
+        if len(calls) == 1:
+            return ('{"claims":[{"claim_text":"Clean water supports public health.",'
+                    '"source_quote":"Clean water supports public health.",'
+                    '"language":"English","entities":["clean water"],"confidence":0.9}]}'), {}
         raise HTTPException(status_code=502, detail="Verifier provider unavailable.")
-    monkeypatch.setattr(pipeline_api, "chat_completion", failing_verifier)
+
+    monkeypatch.setattr(pipeline_api, "chat_completion", fail_only_independent_verifier)
     with TestClient(main.app) as client:
         experiment = client.post("/api/v1/experiments", json={"name": "Verifier failure", "repetitions": 1}).json()
         with main.connection() as db:
@@ -826,8 +834,21 @@ def test_verifier_failure_is_persisted_separately_from_model_run(tmp_path, monke
                 "INSERT INTO model_runs (id,experiment_id,question_id,repetition,provider,model,prompt,response,latency_ms,prompt_tokens,completion_tokens,status,error_code,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 ("RUN-VERIFY", experiment["id"], "Q-VERIFY", 1, "target", "target-model", "Why is clean water important?", "Clean water supports public health.", 10, 10, 10, "SUCCEEDED", None, "2026-12-30T00:00:00+00:00")
             )
+        evidence = client.post("/api/v1/evidence", json={
+            "title": "Public health evidence",
+            "publisher": "Test institution",
+            "source_url": "https://example.org/clean-water",
+            "language": "English",
+            "text": "Clean water supports public health. Safe drinking water helps prevent disease and protects communities."
+        })
+        assert evidence.status_code == 201
         response = client.post("/api/v1/model-runs/RUN-VERIFY/verify")
         assert response.status_code == 502
+        assert len(calls) == 2
+        assert calls[0]["model"] == "target-model"
+        assert calls[1]["model"] == "verifier-model"
+        assert calls[1]["kwargs"]["api_key"] == "verifier-secret"
+        assert calls[1]["kwargs"]["base_url"] == "https://verifier.example/v1"
         exported = client.get(f"/api/v1/experiments/{experiment['id']}/export")
         assert exported.status_code == 200
         assert exported.json()["runs"][0]["status"] == "SUCCEEDED"
@@ -838,4 +859,3 @@ def test_verifier_failure_is_persisted_separately_from_model_run(tmp_path, monke
         assert attempts[0]["independent"] == 1
         assert attempts[0]["error_code"] == "502"
         assert "verifier-secret" not in exported.text
-
