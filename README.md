@@ -90,6 +90,7 @@ Detailed instructions: [docs/setup.md](docs/setup.md). Presenter walkthrough: [d
 - [Baseline registry](research/baseline_registry.yaml)
 - [Ablation plan](research/ablation_study.md)
 - [Indic language analysis](research/indic_language_analysis.md)
+- [Public benchmark protocol and scoring harness](research/public_benchmark_protocol.md)
 - [Benchmark results and NOT RUN register](research/benchmark_results.md)
 - [Security and privacy posture](docs/security.md)
 - [Submission framework](docs/submission-framework.md)
