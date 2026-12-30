@@ -45,6 +45,8 @@ New experiments created through the standard experiment API and the quick-check 
 
 The experiment JSON export includes these records. Older runs created before this schema was introduced may have no provenance row; the export preserves that absence rather than fabricating metadata.
 
+Verification attempts are tracked separately from target-model runs in `verification_attempts`. Each attempt records its run ID, status (`RUNNING`, `SUCCEEDED`, or `FAILED`), configured verifier provider/model, whether the verifier configuration is marked independent, safe error code/message when a call fails, claim count on success, and start/finish timestamps. Experiment exports include the attempt history. A failed verifier attempt does not change a successful target-model run into a failed generation run. The independence flag reflects the configured separate verifier credentials/base URL/model; it is configuration metadata, not cryptographic proof of organizational or infrastructure independence.
+
 Optional environment variables:
 - `PROOFLOOP_PROMPT_VERSION`: label for the active prompt/template version (default: `unspecified`).
 - `PROOFLOOP_RETRIEVAL_METHOD`: label for the configured retrieval method (default: `bm25`).
