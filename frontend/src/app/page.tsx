@@ -265,6 +265,25 @@ export default function Home() {
     finally { setBusy(false); }
   }
 
+  async function ingestWebsite() {
+    if (!evidenceUrl.trim()) { setNotice('Enter an HTTPS website URL to ingest.'); return; }
+    setBusy(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/v1/evidence/ingest-url`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source_url: evidenceUrl.trim(), language: 'unknown' }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'Website ingestion failed.');
+      setNotice(`Website ingested: ${data.passage_count} passages extracted from ${data.source?.title || evidenceUrl}.`);
+      setEvidenceUrl('');
+      const refreshed = await fetch(`${API_BASE_URL}/api/v1/evidence`);
+      if (refreshed.ok) { const latest = await refreshed.json(); setEvidenceSources(latest.items ?? []); }
+      setEvidenceQuery(''); setEvidenceMatches([]);
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Website ingestion failed.'); }
+    finally { setBusy(false); }
+  }
+
   async function searchEvidence() {
     if (evidenceQuery.trim().length < 2) { setEvidenceMatches([]); return; }
     try {
@@ -408,10 +427,10 @@ export default function Home() {
             {!annotationAgreement ? <p className="mt-4 text-xs text-slate-500">Agreement data is not available yet.</p> : <><div className="mt-4 grid gap-3 sm:grid-cols-3"><div className="rounded-xl border border-white/[.06] p-4"><p className="text-[10px] text-slate-500">Double-reviewed cases</p><p className="mt-2 text-2xl font-semibold">{annotationAgreement.double_annotated_case_count}</p></div><div className="rounded-xl border border-white/[.06] p-4"><p className="text-[10px] text-slate-500">Observed agreement</p><p className="mt-2 text-2xl font-semibold">{annotationAgreement.observed_agreement===null?'—':(annotationAgreement.observed_agreement*100).toFixed(1)+'%'}</p></div><div className="rounded-xl border border-white/[.06] p-4"><p className="text-[10px] text-slate-500">Cohen's kappa</p><p className="mt-2 text-2xl font-semibold">{annotationAgreement.cohen_kappa===null?'—':annotationAgreement.cohen_kappa.toFixed(3)}</p></div></div><div className="mt-4 rounded-xl border border-white/[.06] p-4"><p className="text-xs font-semibold">Excluded from agreement</p><p className="mt-2 text-[11px] text-slate-400">Not double-reviewed: {annotationAgreement.excluded.not_double_reviewed} · Duplicate reviewer label: {annotationAgreement.excluded.duplicate_reviewer} · Unsupported decision: {annotationAgreement.excluded.unsupported_decision}</p></div><ul className="mt-3 list-disc space-y-1 pl-5 text-[10px] leading-5 text-slate-500">{annotationAgreement.limitations.map((limitation,index)=><li key={index}>{limitation}</li>)}</ul></>}
           </section>
           <section className="rounded-2xl border border-violet-300/15 bg-[#101e30] p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold">Curated evidence corpus</h3><p className="mt-1 text-xs text-slate-400">Add trusted source text, then search indexed passages. Only material you provide is indexed; no source is silently invented or scraped.</p></div><span className="rounded-lg border border-white/10 px-3 py-2 text-[10px] text-violet-200">{evidenceSources.length} sources · {evidenceSources.reduce((n,item)=>n+item.passage_count,0)} passages</span></div>
+            <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold">Curated evidence corpus</h3><p className="mt-1 text-xs text-slate-400">Paste trusted source text or fetch a public HTTPS HTML page by URL. Every indexed passage retains its original source URL.</p></div><span className="rounded-lg border border-white/10 px-3 py-2 text-[10px] text-violet-200">{evidenceSources.length} sources · {evidenceSources.reduce((n,item)=>n+item.passage_count,0)} passages</span></div>
             <div className="mt-5 grid gap-3">
               <label className="text-xs text-slate-300">Source title<input value={evidenceTitle} onChange={e=>setEvidenceTitle(e.target.value)} placeholder="e.g. WHO — Diabetes fact sheet" className="mt-2 w-full rounded-lg border border-white/10 bg-[#0b1828] px-3 py-2.5 text-xs outline-none focus:border-violet-300/50"/></label>
-              <label className="text-xs text-slate-300">Source URL<input value={evidenceUrl} onChange={e=>setEvidenceUrl(e.target.value)} placeholder="https://…" className="mt-2 w-full rounded-lg border border-white/10 bg-[#0b1828] px-3 py-2.5 text-xs outline-none focus:border-violet-300/50"/></label>
+              <label className="text-xs text-slate-300">Source URL<input value={evidenceUrl} onChange={e=>setEvidenceUrl(e.target.value)} placeholder="https://…" className="mt-2 w-full rounded-lg border border-white/10 bg-[#0b1828] px-3 py-2.5 text-xs outline-none focus:border-violet-300/50"/></label><div className="flex flex-wrap gap-2"><button disabled={busy||!evidenceUrl.trim().startsWith("https://")} onClick={ingestWebsite} className="rounded-lg border border-violet-300/30 px-4 py-2.5 text-xs font-semibold text-violet-200 disabled:opacity-40">{busy?"Fetching…":"Fetch website and index passages"}</button><span className="self-center text-[10px] text-slate-500">Public HTTPS HTML pages only; redirects and private hosts are rejected.</span></div>
               <label className="text-xs text-slate-300">Evidence text <textarea value={evidenceText} onChange={e=>setEvidenceText(e.target.value)} rows={5} placeholder="Paste relevant source text with enough context to preserve meaning (minimum 30 characters)." className="mt-2 w-full rounded-lg border border-white/10 bg-[#0b1828] px-3 py-3 text-xs leading-5 outline-none focus:border-violet-300/50"/></label>
             </div>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="text-[10px] text-slate-500">Use authoritative sources and respect their licence/terms. Retrieval currently uses lexical BM25, not semantic multilingual search.</p><button disabled={busy||evidenceTitle.trim().length<3||evidenceText.trim().length<30} onClick={addEvidence} className="rounded-lg bg-violet-300 px-4 py-2.5 text-xs font-bold text-[#17132c] disabled:opacity-40">{busy?'Saving…':'Add to evidence corpus'}</button></div>
