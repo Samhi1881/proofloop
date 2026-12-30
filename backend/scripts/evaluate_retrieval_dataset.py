@@ -82,7 +82,7 @@ def main():
         language_result = evaluate(build_database(sources), language_queries, args.k,
                                        filter_source_language=args.filter_source_language)
         result["per_language"][language] = language_result["summary"]
-    rendered = json.dumps(result, ensure_ascii=False, indent=2)
+    rendered = json.dumps(result, ensure_ascii=True, indent=2)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(rendered + "\n", encoding="utf-8")
