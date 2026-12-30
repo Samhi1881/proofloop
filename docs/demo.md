@@ -54,7 +54,19 @@ A verifier verdict is not a human label. A verdict without cited evidence must r
 
 If the live target answer is correct, or no claim is genuinely contradicted by the cited source, do not force a Failure Card. Demonstrate the review path by recording the correct human outcome. Use a separately labelled recorded case only if one exists and its provenance is visible.
 
-## 5. Correction and retest
+## 5. Language review and four-persona walkthrough
+
+Use the same approved source question to create a small language batch. In Ravi's workspace, compare each generated variant with its approved source and record a reviewer label plus rationale. The available decisions are meaning preserved, not equivalent, unclear, and wrong translation. A wrong-translation decision requires corrected wording; the corrected text and reviewer rationale are persisted with the variant. Do not describe a generated variant as validated before a fluent reviewer approves it.
+
+Walk the four workspaces as separate user journeys:
+- **Ananya / Student:** run a factual check; show the response, extracted claims, exact response quotes, evidence passages, verifier identity and provisional verdicts.
+- **Ravi / Language Reviewer:** generate native-script, Romanized or code-mixed variants from an approved question; review meaning and save a corrected translation when needed.
+- **Farah / Developer:** inspect experiment and failure-card lifecycle records, draft an evidence-grounded correction, and run the independent retest.
+- **Meena / Teacher:** search and filter only human-adjudicated cases; explain the distinction between a confirmed failure and an overturned machine flag using the linked evidence.
+
+The persona workspaces are different views over the same persisted reliability records. Reviewer labels are self-reported in this prototype, not authenticated identities.
+
+## 6. Correction and retest
 
 For a genuinely confirmed Failure Card:
 
@@ -65,7 +77,7 @@ For a genuinely confirmed Failure Card:
 
 A retest marked SUPPORTED is the configured verifier's assessment, not a formal guarantee. Keep the original failure, correction and retest linked in the explanation.
 
-## 6. What to show the judges
+## 7. What to show the judges
 
 - **Problem:** fluent model responses can contain individual unsupported or contradicted claims.
 - **Innovation:** ProofLoop turns a response into inspectable atomic claims, evidence links, review decisions and reusable failure records.
@@ -74,14 +86,14 @@ A retest marked SUPPORTED is the configured verifier's assessment, not a formal 
 - **Human-centred design:** provisional machine decisions can be confirmed, overturned or marked unclear by a reviewer.
 - **Impact:** a confirmed Failure Card can inform a grounded correction and later regression tests.
 
-## 7. Claims we must not make
+## 8. Claims we must not make
 
 - BM25 + character-trigram retrieval is not dense semantic retrieval or a web crawler.
 - Language selection and the language registry do not prove language quality. Report languages as NOT TESTED until there are human-reviewed evaluation records.
 - A separate model/provider is separation of providers, not independent scientific validation of the verifier.
 - Software tests and one live smoke test are not benchmark accuracy. Do not claim held-out precision, recall, F1, multilingual performance or superiority without a labelled test set and measured results.
 
-## Troubleshooting
+## 9. Troubleshooting
 
 - **API offline:** check Terminal A and http://127.0.0.1:8001/health.
 - **Provider not configured:** check the backend's effective environment. Root `.env` is loaded before `backend/.env`; existing root values can take precedence. Restart uvicorn after changing environment values.
