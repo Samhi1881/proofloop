@@ -65,7 +65,7 @@ OPENAI_MODEL=YOUR_MODEL_ID
 2. Start the backend and confirm http://127.0.0.1:8001/health returns `{"status":"ok"}`.
 3. Open the dashboard at http://localhost:3000 and create an experiment.
 4. Generate questions, edit/approve them, and execute approved runs.
-5. Add authorised reference text in the Evidence Library. Store source title, publisher, URL, language and licence metadata. The current retriever indexes text pasted into this library; it does not crawl arbitrary URLs.
+5. Add authorised reference material in the Evidence Library. You can paste text with source title, publisher, URL, language and licence metadata, or use **Fetch website and index passages** to ingest one public HTTPS HTML page. URL ingestion does not crawl linked pages, follow redirects, or accept PDFs. Review the extracted text and source metadata before relying on it.
 6. For a successful model run, call `POST /api/v1/model-runs/{run_id}/verify`. The pipeline extracts atomic claims, retrieves matching passages with BM25 and asks the configured verifier model for an evidence-constrained verdict.
 7. Review each verdict. A Failure Card is created only when a reviewer selects CONFIRMED for a CONTRADICTED claim.
 8. Draft a correction from the Failure Card, inspect it, then independently retest it using `POST /api/v1/corrections/{correction_id}/retest`.
@@ -74,10 +74,10 @@ OPENAI_MODEL=YOUR_MODEL_ID
 ### Important current limitations
 
 - The current target adapter is OpenAI-compatible Chat Completions / Responses. Sarvam works through its documented OpenAI-compatible Chat Completions endpoint.
-- Retrieval is BM25 over curated, user-provided passages. Dense multilingual embeddings, cross-encoder reranking, web crawling and PDF ingestion are not implemented yet.
+- BM25 with character-trigram matching is the default retrieval path. Optional dense embeddings and cross-encoder reranking require provider configuration. Single-page HTTPS HTML ingestion is supported; general web crawling and PDF ingestion are not.
 - The verifier is an LLM-assisted assessment conditioned on retrieved evidence. By default it uses the target provider/model and is not independent. To configure a separate provider, set PROOFLOOP_VERIFIER_API_KEY, PROOFLOOP_VERIFIER_BASE_URL, PROOFLOOP_VERIFIER_API_MODE and PROOFLOOP_VERIFIER_MODEL in backend/.env. The API status endpoint reports whether this separate verifier is configured. This is provider/model separation, not an independently validated NLI model; human review remains necessary.
 - The current UI and experiment schema use a language-profile label; they do not prove language identification or measured multilingual performance. Report a language as evaluated only after a documented human-reviewed test set exists.
-- The local API is for research use. It does not yet provide user authentication, multi-tenant isolation, production rate limiting or a production secrets manager. Do not expose it publicly with sensitive data.
+- The local API is for research use. Workspace and session schema helpers are not enforced as route-level authentication or authorisation. It does not provide effective user authentication, multi-tenant isolation, production rate limiting or a production secrets manager. URL ingestion performs hostname/IP checks and rejects redirects, but is not a substitute for hardened outbound network controls; keep the service local. Do not expose it publicly with sensitive data.
 
 ## Useful API routes
 
