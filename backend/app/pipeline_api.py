@@ -238,22 +238,33 @@ async def ingest_evidence_url(payload: EvidenceUrlCreate):
     try:
         async with httpx.AsyncClient(timeout=15, follow_redirects=False,
                                      headers={"User-Agent": "ProofLoopEvidenceBot/1.0"}) as client:
-            response = await client.get(payload.source_url)
+            async with client.stream("GET", payload.source_url) as response:
+                if response.is_redirect:
+                    raise HTTPException(status_code=422, detail="Redirected URLs are not ingested automatically. Submit the final HTTPS URL directly.")
+                if response.status_code != 200:
+                    raise HTTPException(status_code=502, detail=f"Source website returned HTTP {response.status_code}.")
+                content_type = response.headers.get("content-type", "").casefold()
+                if "text/html" not in content_type:
+                    raise HTTPException(status_code=415, detail="Only HTML web pages are supported by URL ingestion.")
+                declared_length = response.headers.get("content-length")
+                if declared_length and declared_length.isdigit() and int(declared_length) > 2_000_000:
+                    raise HTTPException(status_code=413, detail="The HTML page exceeds the 2 MB ingestion limit.")
+                chunks = []
+                total_bytes = 0
+                async for chunk in response.aiter_bytes():
+                    total_bytes += len(chunk)
+                    if total_bytes > 2_000_000:
+                        raise HTTPException(status_code=413, detail="The HTML page exceeds the 2 MB ingestion limit.")
+                    chunks.append(chunk)
+                html_text = b"".join(chunks).decode(response.encoding or "utf-8", errors="replace")
+    except HTTPException:
+        raise
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=502, detail="The source website could not be fetched.") from exc
-    if response.is_redirect:
-        raise HTTPException(status_code=422, detail="Redirected URLs are not ingested automatically. Submit the final HTTPS URL directly.")
-    if response.status_code != 200:
-        raise HTTPException(status_code=502, detail=f"Source website returned HTTP {response.status_code}.")
-    content_type = response.headers.get("content-type", "").casefold()
-    if "text/html" not in content_type:
-        raise HTTPException(status_code=415, detail="Only HTML web pages are supported by URL ingestion.")
-    if len(response.content) > 2_000_000:
-        raise HTTPException(status_code=413, detail="The HTML page exceeds the 2 MB ingestion limit.")
 
     parser = _EvidenceHTML()
     try:
-        parser.feed(response.text)
+        parser.feed(html_text)
     except Exception as exc:
         raise HTTPException(status_code=422, detail="The source HTML could not be parsed.") from exc
     text = " ".join(parser.text_parts)
