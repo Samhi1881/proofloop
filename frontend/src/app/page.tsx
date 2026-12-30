@@ -441,7 +441,7 @@ export default function Home() {
         <p className="mt-3 text-xs leading-5 text-slate-400">{persona === 'ananya' ? 'Check answers and inspect evidence.' : persona === 'ravi' ? 'Review language meaning and equivalence.' : persona === 'farah' ? 'Trace model behaviour and failures.' : 'Explore human-reviewed learning examples.'}</p>
         <button onClick={() => setShowPersonaPicker(true)} className="mt-4 text-[11px] font-medium text-teal-300 hover:text-teal-200">Switch workspace ↗</button>
       </div>
-      <PersonaNavigation persona={persona} onNavigate={(label, target) => { const section = document.getElementById(target); section?.scrollIntoView({ behavior: 'smooth', block: 'start' }); setActive(label); }} />>
+      <PersonaNavigation persona={persona} onNavigate={(label, target) => { const section = document.getElementById(target); section?.scrollIntoView({ behavior: 'smooth', block: 'start' }); setActive(label); }} />
       <div className="mt-auto rounded-2xl border border-teal-400/15 bg-teal-400/[.06] p-4"><div className="mb-2 flex items-center gap-2 text-sm font-semibold text-teal-200"><Sparkles size={15}/> Research mode</div><p className="text-xs leading-5 text-slate-400">Metrics remain blank until real experiment records exist. Demo data will never be mixed with measured results.</p></div>
       <div className="mt-5 flex items-center gap-2 border-t border-white/[.07] pt-4 text-xs text-slate-500"><div className="h-2 w-2 rounded-full bg-amber-400"/> {apiOnline ? 'API connected · SQLite registry' : 'API offline · start backend'}</div>
     </aside>
