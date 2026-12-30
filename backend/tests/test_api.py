@@ -716,3 +716,59 @@ def test_retest_uses_configured_independent_provider_and_persists_outcome(tmp_pa
         assert retest["model"] == "nemotron-independent"
         assert correction["status"] == "RETESTED"
         assert failure["status"] == "RESOLVED_ON_RETEST"
+
+def test_experiment_provenance_is_persisted_and_exported(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "provenance-test.db")
+    monkeypatch.setenv("PROOFLOOP_PROMPT_VERSION", "test-prompt-v7")
+    monkeypatch.setenv("PROOFLOOP_RETRIEVAL_METHOD", "hybrid")
+    monkeypatch.setenv("PROOFLOOP_GIT_COMMIT", "abc123")
+    monkeypatch.setenv("PROOFLOOP_VERIFIER_MODEL", "independent-verifier")
+    monkeypatch.setenv("PROOFLOOP_VERIFIER_API_KEY", "test-verifier-secret")
+    monkeypatch.setenv("PROOFLOOP_VERIFIER_BASE_URL", "https://verifier.example/v1")
+    with TestClient(main.app) as client:
+        created = client.post("/api/v1/experiments", json={"name": "Provenance test"})
+        assert created.status_code == 201
+        experiment_id = created.json()["id"]
+        exported = client.get(f"/api/v1/experiments/{experiment_id}/export")
+        assert exported.status_code == 200
+        provenance = exported.json()["experiment_provenance"]
+        assert provenance["prompt_version"] == "test-prompt-v7"
+        assert provenance["retrieval_method"] == "hybrid"
+        assert provenance["software_commit"] == "abc123"
+        assert provenance["verifier_model"] == "independent-verifier"
+        assert provenance["verifier_configured"] == 1
+        assert "test-verifier-secret" not in exported.text
+        assert exported.json()["run_provenance"] == []
+
+
+def test_quick_check_persists_run_provenance(tmp_path, monkeypatch):
+    from app import pipeline_api
+    import hashlib
+
+    monkeypatch.setattr(main, "DATABASE_PATH", tmp_path / "quick-provenance-test.db")
+    monkeypatch.setattr(main, "API_KEY", "test-key")
+    monkeypatch.setattr(main, "DEFAULT_MODEL", "test-model")
+    monkeypatch.setenv("PROOFLOOP_PROMPT_VERSION", "quick-v2")
+    monkeypatch.setenv("PROOFLOOP_RETRIEVAL_METHOD", "bm25")
+    async def fake_completion(messages, model, temperature=0.2, **kwargs):
+        return "A concise test answer.", {}
+    async def fake_verify(run_id):
+        return {"claims": [], "claim_count": 0, "status": "PENDING_HUMAN_REVIEW",
+                "model": "independent-verifier", "verifier_independence": "SEPARATE_PROVIDER",
+                "retriever": "BM25"}
+    monkeypatch.setattr(pipeline_api, "chat_completion", fake_completion)
+    monkeypatch.setattr(pipeline_api, "verify_run", fake_verify)
+    question = "Explain why clean water matters."
+    with TestClient(main.app) as client:
+        response = client.post("/api/v1/checks", json={"question": question})
+        assert response.status_code == 201
+        run_id = response.json()["run_id"]
+        exported = client.get(f"/api/v1/experiments/{response.json()['experiment_id']}/export")
+        assert exported.status_code == 200
+        provenance = exported.json()["run_provenance"]
+        assert len(provenance) == 1
+        assert provenance[0]["run_id"] == run_id
+        assert provenance[0]["prompt_sha256"] == hashlib.sha256(question.encode("utf-8")).hexdigest()
+        assert provenance[0]["temperature"] == 0.2
+        assert provenance[0]["model"] == "test-model"
+
