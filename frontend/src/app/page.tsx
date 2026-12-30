@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import PersonaNavigation from '@/components/PersonaNavigation';
 import { createPortal } from 'react-dom';
 import { Activity, ArrowUpRight, BadgeCheck, BookOpenCheck, ChevronDown, CircleHelp, FlaskConical, Gauge, Globe2, LayoutDashboard, ListChecks, Plus, Search, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Workflow } from 'lucide-react';
 
@@ -13,13 +14,6 @@ const personas = [
   { id: 'meena', name: 'Meena', role: 'Teacher', tagline: 'What should students learn?', description: 'Explore reviewed examples and turn trustworthy findings into learning moments.', focus: 'Classroom-ready explanations', icon: BookOpenCheck },
 ];
 
-
-const personaNavigation: Record<string, Array<{label:string;target:string;hint:string}>> = {
-  ananya: [{label:'Check an answer',target:'persona-primary',hint:'Run a guided reliability check'},{label:'Latest result',target:'persona-secondary',hint:'Inspect claims and verification status'}],
-  ravi: [{label:'Create language batch',target:'persona-primary',hint:'Generate script and code-mixed variants'},{label:'Review equivalence',target:'persona-secondary',hint:'Approve or correct generated variants'}],
-  farah: [{label:'Failure overview',target:'persona-primary',hint:'Inspect persisted model failures'},{label:'Correction and retest',target:'persona-secondary',hint:'Test whether a correction resolves a failure'},{label:'Evaluation',target:'persona-tertiary',hint:'Review retrieval and adjudicated metrics'}],
-  meena: [{label:'Classroom library',target:'persona-secondary',hint:'Explore human-adjudicated examples'}]
-};
 
 const navigation = [
   { label: 'Overview', icon: LayoutDashboard },
@@ -443,12 +437,7 @@ export default function Home() {
         <p className="mt-3 text-xs leading-5 text-slate-400">{persona === 'ananya' ? 'Check answers and inspect evidence.' : persona === 'ravi' ? 'Review language meaning and equivalence.' : persona === 'farah' ? 'Trace model behaviour and failures.' : 'Explore human-reviewed learning examples.'}</p>
         <button onClick={() => setShowPersonaPicker(true)} className="mt-4 text-[11px] font-medium text-teal-300 hover:text-teal-200">Switch workspace ↗</button>
       </div>
-      <nav aria-label="Workspace tasks" className="mt-5 space-y-1">
-        <div className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[.2em] text-slate-500">Workspace tasks</div>
-        {(personaNavigation[persona] ?? []).map(item => <button key={item.target} onClick={() => { const section = document.getElementById(item.target); section?.scrollIntoView({ behavior: 'smooth', block: 'start' }); setActive(item.label); }} className="group w-full rounded-xl px-3 py-3 text-left transition hover:bg-white/[.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-300">
-          <span className="block text-xs font-medium text-slate-200">{item.label}</span><span className="mt-1 block text-[10px] leading-4 text-slate-500 group-hover:text-slate-300">{item.hint}</span>
-        </button>)}
-      </nav>
+      <PersonaNavigation persona={persona} onNavigate={(label, target) => { const section = document.getElementById(target); section?.scrollIntoView({ behavior: 'smooth', block: 'start' }); setActive(label); }} />>
       <div className="mt-auto rounded-2xl border border-teal-400/15 bg-teal-400/[.06] p-4"><div className="mb-2 flex items-center gap-2 text-sm font-semibold text-teal-200"><Sparkles size={15}/> Research mode</div><p className="text-xs leading-5 text-slate-400">Metrics remain blank until real experiment records exist. Demo data will never be mixed with measured results.</p></div>
       <div className="mt-5 flex items-center gap-2 border-t border-white/[.07] pt-4 text-xs text-slate-500"><div className="h-2 w-2 rounded-full bg-amber-400"/> {apiOnline ? 'API connected · SQLite registry' : 'API offline · start backend'}</div>
     </aside>
